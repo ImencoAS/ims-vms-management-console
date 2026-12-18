@@ -1,9 +1,11 @@
 #!/bin/sh
-# Build-time setup of the installed AMS for IMS.
+# Build-time setup of the installed AMS for IMS. Works with AMS 2.7 and 3.x, Enterprise or Community.
 set -eu
 
 AMS=/usr/local/antmedia
 DATA=$AMS/data
+APP=WebRTCAppEE
+APP_PROPERTIES=$AMS/webapps/$APP/WEB-INF/red5-web.properties
 
 # Set key=value in a properties file, adding it if it isn't there.
 set_property() {
@@ -15,18 +17,28 @@ set_property() {
     fi
 }
 
-# AMS keeps users (console, server.db) and streams (WebRTCAppEE, webrtcappee.db) in
-# MapDB files named by db.name, relative to $AMS. Absolute names put them in one
-# directory that can be a volume, so they outlive the container and image updates.
+# barge-api and the Imenco player use the WebRTCAppEE app, which only Enterprise ships.
+if [ ! -f "$APP_PROPERTIES" ]; then
+    echo "No $APP in this AMS (Community?): creating it"
+    "$AMS/create_app.sh" -n "$APP" -p "$AMS"
+fi
+
+# AMS keeps users (console, server.db) and streams (webrtcappee.db) in MapDB files named
+# by db.name, relative to $AMS. Absolute names put them in one directory that can be a
+# volume, so they outlive the container and image updates.
 mkdir -p "$DATA"
 set_property "$AMS/webapps/root/WEB-INF/red5-web.properties" db.name "$DATA/server"
-set_property "$AMS/webapps/WebRTCAppEE/WEB-INF/red5-web.properties" db.name "$DATA/webrtcappee"
+set_property "$APP_PROPERTIES" db.name "$DATA/webrtcappee"
+# AMS 3.x ignores the console's db.name: its users are always in $AMS/server.db.
+rm -f "$AMS/server.db"
+ln -s "$DATA/server.db" "$AMS/server.db"
 
-# What IMS needs from WebRTCAppEE, in place from the first start:
+# What IMS needs from the app, in place from the first start:
 # - only streams barge-api registered are accepted
 # - the REST API is reachable from barge-api, which isn't on AMS's IP allowlist
 # - IP camera streams start with the server (only read when the app starts)
-app=$AMS/webapps/WebRTCAppEE/WEB-INF/red5-web.properties
-set_property "$app" settings.acceptOnlyStreamsInDataStore true
-set_property "$app" settings.ipFilterEnabled false
-set_property "$app" settings.streamFetcherAutoStart true
+# The keys without "settings." work in 2.7 and 3.x; the stream fetcher one was renamed in 3.x.
+set_property "$APP_PROPERTIES" acceptOnlyStreamsInDataStore true
+set_property "$APP_PROPERTIES" ipFilterEnabled false
+set_property "$APP_PROPERTIES" streamFetcherAutoStart true
+set_property "$APP_PROPERTIES" startStreamFetcherAutomatically true

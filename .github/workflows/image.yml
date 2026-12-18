@@ -62,7 +62,10 @@ jobs:
         with:
           context: .
           platforms: linux/amd64
-          build-args: AMS_ZIP=${{ env.AMS_ZIP }}
+          build-args: |
+            AMS_ZIP=${{ env.AMS_ZIP }}
+            AMS_INSTALLER_COMMIT=${{ env.AMS_INSTALLER_COMMIT }}
+            UBUNTU_VERSION=${{ env.UBUNTU_VERSION }}
           tags: ${{ steps.tag.outputs.tag }}
           push: true
           # The layer cache holds AMS, so it goes to the private Docker Hub repo,

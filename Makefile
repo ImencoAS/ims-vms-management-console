@@ -6,7 +6,8 @@ include ams.env
 IMAGE ?= imenco/antmediaserver
 CONSOLE_VERSION ?= $(patsubst v%,%,$(shell git describe --tags --always --dirty))
 TAG ?= $(AMS_VERSION)-$(CONSOLE_VERSION)
-BUILD = docker buildx build --platform linux/amd64 --build-arg AMS_ZIP=$(AMS_ZIP) -t $(IMAGE):$(TAG)
+BUILD = docker buildx build --platform linux/amd64 -t $(IMAGE):$(TAG) \
+	--build-arg AMS_ZIP=$(AMS_ZIP) --build-arg AMS_INSTALLER_COMMIT=$(AMS_INSTALLER_COMMIT) --build-arg UBUNTU_VERSION=$(UBUNTU_VERSION)
 
 .PHONY: build push console run
 
