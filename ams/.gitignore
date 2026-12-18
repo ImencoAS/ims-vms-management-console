@@ -1,0 +1,3 @@
+# The AMS Enterprise zip goes here for local builds. It is licensed: never commit it.
+*
+!.gitignore

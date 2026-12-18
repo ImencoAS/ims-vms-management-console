@@ -1,34 +1,27 @@
-# change the base version when install new ams version
-DOCKER_IMAGE_AMS_BASE?=imenco/antmediaserver-base:2.7.0
-DOCKER_IMAGE_AMS?=imenco/antmediaserver:latest
+# Builds the IMS media server image: imenco/antmediaserver:<AMS version>-<console version>
+# Needs the AMS zip named in ams.env in ams/ (see README.md). Works the same on any OS with Docker.
 
-AMS_VERSION?=ant-media-server-enterprise-2.7.0-20231031_0626.zip
+include ams.env
 
-.PHONY: build-docker-base 
-build-docker-base:
-	docker buildx build -t $(DOCKER_IMAGE_AMS_BASE) --build-arg AntMediaServer=$(AMS_VERSION) -f Dockerfile.base --platform=linux/amd64 .
+IMAGE ?= imenco/antmediaserver
+CONSOLE_VERSION ?= $(patsubst v%,%,$(shell git describe --tags --always --dirty))
+TAG ?= $(AMS_VERSION)-$(CONSOLE_VERSION)
+BUILD = docker buildx build --platform linux/amd64 --build-arg AMS_ZIP=$(AMS_ZIP) -t $(IMAGE):$(TAG)
 
-.PHONY: build-docker-ams
-build-docker-ams:
-	docker buildx build -t $(DOCKER_IMAGE_AMS) --platform=linux/amd64 .
+.PHONY: build push console run
 
-.PHONY: build-docker
-build-docker: build-docker-ams
+# Build the image into the local Docker
+build:
+	$(BUILD) --load .
 
-.PHONY: push-docker
-push-docker: build-docker
-	docker buildx build -t $(DOCKER_IMAGE_AMS) --platform=linux/amd64 --push .
+# Build and push to Docker Hub. Releases are pushed by CI from tags; this is for emergencies.
+push:
+	$(BUILD) --push .
 
-.PHONY: push-docker-base
-push-docker-base: build-docker-base
-	docker buildx build -t $(DOCKER_IMAGE_AMS_BASE) --build-arg AntMediaServer=$(AMS_VERSION) -f Dockerfile.base --platform=linux/amd64 --push .
+# Only the Angular console, to check it builds; doesn't need the AMS zip
+console:
+	docker buildx build --target console .
 
-.PHONY: docker-build-push
-docker-build-push: build-docker push-docker
-
-.PHONY: build-vms
-build-vms:
-	cd root && npm i && ng build --output-path ../.build/root && cd .. && xcopy /E /I /Y /H .\WebRTCAppEE\* .\.build\WebRTCAppEE
-
-.PHONY: build-push-vms
-build-push-vms: build-vms docker-build-push
+# Run the built image locally with its data in ./.data
+run:
+	docker run --rm -it --network host -v "$(CURDIR)/.data:/usr/local/antmedia/data" $(IMAGE):$(TAG)
