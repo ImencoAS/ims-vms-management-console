@@ -17,8 +17,8 @@
 		Insight pauses and resumes a stream with
 		iframe.contentWindow.postMessage({ msg: "pause" | "play", streamID }, "*").
 
-		When the player has fallen back from WebRTC to HLS, the tile shows "HLS" and the page
-		reloads now and then to get back to WebRTC.
+		When the player has fallen back from WebRTC to HLS, the tile shows "HLS", and a hidden copy
+		of this page (probe=1) tries WebRTC now and then; the tile only switches once that works.
 	-->
 	<div id="video_info"></div>
 
@@ -41,6 +41,7 @@
 		const params = new URLSearchParams(window.location.search);
 		const streamId = params.get("id") || params.get("name");
 		const pausedOverlay = document.getElementById("videoPausedOverlay");
+		const probing = params.get("probe") === "1";
 		let paused = false;
 
 		// The player replaces the <video> element when it switches between WebRTC and HLS,
@@ -67,39 +68,51 @@
 
 		// The player falls back to HLS when WebRTC fails (for one, while the media server restarts),
 		// but never tries WebRTC again by itself: the tile would stay on HLS, seconds behind, until
-		// it's reloaded. So show it, and reload the page to try WebRTC again: after 30 s on HLS, then
-		// after twice as long each time it falls back again, up to every 10 minutes.
+		// it's reloaded. So show it, and try WebRTC in a hidden copy of this page every 30 s, without
+		// touching the tile; once that connects, reload the tile, which then gets WebRTC.
 		const badge = document.getElementById("playTypeBadge");
 		const firstChoice = (params.get("playOrder") || "webrtc,hls").split(",")[0];
-		const retryKey = "imsPlayerRetries:" + streamId;
-		const storage = {
-			get: () => { try { return Number(sessionStorage.getItem(retryKey)) || 0; } catch { return 0; } },
-			set: (n) => { try { sessionStorage.setItem(retryKey, String(n)); } catch {} },
-		};
-		let fallbackSince = null;
-		let firstChoiceSince = null;
+		let probe = null;
+		let probeStarted = 0;
+		let nextProbe = 0;
 
-		setInterval(() => {
+		function probeUrl() {
+			const probeParams = new URLSearchParams(params);
+			probeParams.set("playOrder", firstChoice);
+			probeParams.set("probe", "1");
+			probeParams.set("mute", "true");
+			return "play.html?" + probeParams;
+		}
+
+		function stopProbe() {
+			probe?.remove();
+			probe = null;
+		}
+
+		if (!probing) setInterval(() => {
 			const type = window.webPlayer?.currentPlayType;
 			const now = Date.now();
 			const fallback = !!type && type !== firstChoice;
 			badge.textContent = fallback ? type.toUpperCase() : "";
 			badge.style.display = fallback ? "block" : "none";
 
-			if (!fallback || paused) fallbackSince = null;
-			else if (fallbackSince === null) fallbackSince = now;
-			else {
-				const retries = storage.get();
-				if (now - fallbackSince >= Math.min(30_000 * 2 ** retries, 600_000)) {
-					storage.set(retries + 1);
-					location.reload();
+			if (!fallback || paused || firstChoice !== "webrtc") {
+				stopProbe();
+				nextProbe = now + 10_000;
+			} else if (probe) {
+				const player = probe.contentWindow?.webPlayer;
+				if (player?.currentPlayType === firstChoice && player.iceConnected) location.reload();
+				else if (now - probeStarted > 15_000) {
+					stopProbe();
+					nextProbe = now + 30_000;
 				}
+			} else if (now >= nextProbe) {
+				probe = document.createElement("iframe");
+				probe.id = "probe";
+				probe.src = probeUrl();
+				document.body.appendChild(probe);
+				probeStarted = now;
 			}
-
-			// A minute on the first choice: the next fallback starts from 30 s again
-			if (type !== firstChoice) firstChoiceSince = null;
-			else if (firstChoiceSince === null) firstChoiceSince = now;
-			else if (now - firstChoiceSince >= 60_000) storage.set(0);
 		}, 1000);
 	</script>
 </body>
