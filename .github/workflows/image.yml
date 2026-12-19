@@ -31,12 +31,12 @@ jobs:
       - name: Read ams.env
         run: grep -E '^[A-Z0-9_]+=' ams.env >> "$GITHUB_ENV"
 
+      # From a release of this repo, which must be private for that.
       - name: Download AMS
         env:
-          GH_TOKEN: ${{ secrets.AMS_DOWNLOAD_TOKEN }}
-          AMS_DOWNLOAD_REPO: ${{ vars.AMS_DOWNLOAD_REPO }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "ams-$AMS_VERSION" --repo "$AMS_DOWNLOAD_REPO" --pattern "$AMS_ZIP" --dir ams
+          gh release download "ams-$AMS_VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$AMS_ZIP" --dir ams
           actual=$(sha256sum "ams/$AMS_ZIP" | cut -d' ' -f1)
           if [ "$actual" != "$AMS_ZIP_SHA256" ]; then
             echo "::error::ams/$AMS_ZIP has sha256 $actual, but AMS_ZIP_SHA256 in ams.env is '$AMS_ZIP_SHA256'"
