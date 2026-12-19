@@ -87,11 +87,19 @@ This repo builds `imenco/antmediaserver`, the media server of IMS: Ant Media Ser
 console and the Imenco player (`WebRTCAppEE/`) on top. It is deployed with the rest of IMS from
 [ims-deploy](https://github.com/ImencoAS/ims-deploy).
 
-Images are tagged `<AMS version>-<console version>`, e.g. `3.2.0-1.1.0`, and built by CI only:
+Images are tagged `<AMS version>-<console version>`, e.g. `3.2.0-1.1.0`. The image holds the licensed AMS
+zip and this repo is a public fork, so CI only checks that the console builds. Images are built and pushed
+from a PC with `release.sh` (Git Bash on Windows):
 
-- a pull request builds the console;
-- a push to `master` pushes `imenco/antmediaserver:<AMS version>-sha-<commit>` for testing;
-- a tag `v1.1.0` pushes `imenco/antmediaserver:3.2.0-1.1.0`. Put that tag in ims-deploy's `compose.yaml` to release it.
+1. Put the zip named in `ams.env` in `ams/` and `docker login` as a Docker Hub user that can push to imenco.
+2. `./release.sh test` pushes `imenco/antmediaserver:<AMS version>-sha-<commit>` from what's checked out,
+   to try on a test box.
+3. Once it's merged, `git checkout master && git pull`, then `./release.sh 1.1.0` pushes
+   `imenco/antmediaserver:3.2.0-1.1.0` and tags the commit `v1.1.0`. Put the image in ims-deploy's
+   `compose.yaml` to roll it out.
+
+`release.sh` refuses a zip that doesn't match `AMS_ZIP_SHA256`, a version that's already released, and a
+Docker Hub repository that's public.
 
 What the image does beyond stock AMS (`docker/`):
 
@@ -110,22 +118,18 @@ What the image does beyond stock AMS (`docker/`):
 
 ### Moving to another AMS release
 
-The AMS zip is licensed: never commit it or push the image anywhere public. CI downloads it from a release
-of this repo, so the repo has to be private before a zip is uploaded.
+The AMS zip is licensed: never commit it, attach it to anything in this public repo, or push the image
+anywhere public.
 
-1. Download the release from antmedia.io.
-2. Upload it to a release of this repo named `ams-<version>`:
-   `gh release create ams-3.2.0 ams/ant-media-server-enterprise-3.2.0.zip --title "AMS 3.2.0" --notes ""`.
-   antmedia.io only hands out the latest release, so keep the zip of every AMS version still in use here.
-3. Set `AMS_VERSION`, `AMS_ZIP` and `AMS_ZIP_SHA256` (`sha256sum <zip>`) in `ams.env`. A newer AMS may need
+1. Download the release from antmedia.io. It only hands out the latest release, so keep the zip of every
+   AMS version still in use somewhere private where whoever releases can get it.
+2. Set `AMS_VERSION`, `AMS_ZIP` and `AMS_ZIP_SHA256` (`sha256sum <zip>`) in `ams.env`. A newer AMS may need
    a newer `AMS_INSTALLER_COMMIT` and `UBUNTU_VERSION`, and the console moves with it (see above).
-4. Push to `master`, test the `-sha-` image, then tag.
-
-CI needs the secrets `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN`.
+3. `./release.sh test`, try it, merge, then release.
 
 ### Building locally
 
-Put the zip from `ams.env` in `ams/`, then `make build` (any OS with Docker). `make run` starts it with its
-data in `./.data`.
+Put the zip from `ams.env` in `ams/`, then `make build` (any OS with Docker and make). `make run` starts it
+with its data in `./.data`.
 
 Info about CSS. CSS is handled by GULP, which you can read more about here: https://gulpjs.com/
