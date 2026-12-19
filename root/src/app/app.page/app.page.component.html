@@ -51,6 +51,10 @@
                                             <li>
                                                 <a (click)="newIPCamera()" role="button">IP Camera</a>
                                             </li>
+                                            <li [class.disabled]="!isEnterpriseEdition">
+                                                <a (click)="newNDIStream()" role="button"
+                                                    [attr.aria-disabled]="!isEnterpriseEdition">NDI Stream</a>
+                                            </li>
                                             <li>
                                                 <a (click)="newStreamSource()" role="button">Stream Source</a>
                                             </li>
@@ -150,6 +154,69 @@
                                     </form>
                                 </div>
 
+                                <div class="card" *ngIf="newNDIStreamActive">
+                                    <form method="post" #ndiForm="ngForm" validate (ngSubmit)="addNDIStream(ndiForm.valid)">
+                                        <div class="card-header">
+                                            <h4 class="card-title text-left">New NDI Stream</h4>
+                                        </div>
+                                        <div class="card-content">
+                                            <div class="form-group text-left">
+                                                <label>NDI Source*</label>
+                                                <button (click)="loadNDIStreams()"
+                                                    class="btn btn-success btn-simple btn-magnify btn-xs"
+                                                    [disabled]="ndiSourcesLoading" type="button">Reload</button>
+                                                <i class="fa fa-spinner fa-pulse fa-1x fa-fw"
+                                                    *ngIf="ndiSourcesLoading" aria-hidden="true"></i>
+                                                <select required name="ndiSourceName" class="form-control"
+                                                    [(ngModel)]="liveBroadcast.streamUrl" #ndiSourceName="ngModel">
+                                                    <option value="" disabled>Select an NDI source</option>
+                                                    <option *ngFor="let sourceName of ndiSourceNames" [value]="sourceName">
+                                                        {{sourceName}}
+                                                    </option>
+                                                    <option [value]="customNDISourceOption">Custom...</option>
+                                                </select>
+                                                <small [hidden]="ndiSourceName.valid || (!ndiForm.submitted)"
+                                                    class="text-danger">NDI Source is required.</small>
+                                            </div>
+                                            <div class="form-group text-left" *ngIf="liveBroadcast.streamUrl == customNDISourceOption">
+                                                <label>Custom NDI Source Name*</label>
+                                                <input type="text" required minlength="1" name="customNDISourceName"
+                                                    placeholder="Exact NDI source name"
+                                                    class="form-control" [(ngModel)]="customNDISourceName"
+                                                    #customNDISourceNameInput="ngModel">
+                                                <small [hidden]="customNDISourceNameInput.valid || (!ndiForm.submitted)"
+                                                    class="text-danger">Custom NDI Source Name is required.</small>
+                                            </div>
+                                            <div class="form-group text-left" *ngIf="liveBroadcast.streamUrl == customNDISourceOption">
+                                                <label>Stream Name*</label>
+                                                <input type="text" required minlength="1" name="customNDIStreamName"
+                                                    placeholder="Name shown in the stream list"
+                                                    class="form-control" [(ngModel)]="customNDIStreamName"
+                                                    #customNDIStreamNameInput="ngModel">
+                                                <small [hidden]="customNDIStreamNameInput.valid || (!ndiForm.submitted)"
+                                                    class="text-danger">Stream Name is required.</small>
+                                            </div>
+                                            <div class="form-group text-left">
+                                                <label>Stream Id</label>
+                                                <input type="text" minlength="4" name="streamId"
+                                                    placeholder="Unique Id of the stream. If you do not enter a value, It will be generated automatically"
+                                                    class="form-control" [(ngModel)]="liveBroadcast.streamId"
+                                                    #ndiStreamId="ngModel">
+                                                <small [hidden]="ndiStreamId.valid || (!ndiForm.submitted)"
+                                                    class="text-danger">Stream Id should be at least 4 characters.</small>
+                                            </div>
+                                            <div class="form-group text-center">
+                                                <button type="submit" [disabled]="newNDIStreamAdding"
+                                                    class="btn btn-fill btn-success">
+                                                    <i class="fa fa-spinner fa-pulse fa-1x fa-fw"
+                                                        *ngIf="newNDIStreamAdding" aria-hidden="true"></i>Add</button>
+                                                <button type="button" class="btn btn-simple"
+                                                    (click)="cancelNewNDIStream()">Cancel</button>
+                                            </div>
+                                        </div>
+                                    </form>
+                                </div>
+
                                 <div class="card" *ngIf="newIPCameraActive">
 
                                     <form method="post" #f="ngForm" validate (ngSubmit)="addIPCamera(f.valid)">
@@ -225,6 +292,19 @@
                                                 </small>
                                             </div>
 
+                                            <div class="form-group checkbox text-left">
+                                               
+                                                <input type="checkbox" name="autoStartStopEnabled"
+                                                    class="form-control"
+                                                    [(ngModel)]="liveBroadcast.autoStartStopEnabled" #autoStartStopEnabled="ngModel">
+                                                <label>Auto Start/Stop Streaming</label>
+                                                <br/>
+                                                <small style="font-size: 12px;padding-left: 10px;display:block">
+                                                    Start streaming when there is a viewer, Stops streaming when there is no viewer
+                                                </small>
+                                                
+                                            </div>
+
 
                                             <div class="form-group text-center">
 
@@ -291,6 +371,18 @@
                                                 <small [hidden]="streamId.valid || (!f.submitted)"
                                                     class="text-danger">
                                                     Stream Id should be at least 4 characters.
+                                                </small>
+                                            </div>
+
+                                            <div class="form-group checkbox text-left">
+                                               
+                                                <input type="checkbox" name="autoStartStopEnabled"
+                                                    class="form-control"
+                                                    [(ngModel)]="liveBroadcast.autoStartStopEnabled" #autoStartStopEnabled="ngModel"/>
+                                                <label for="autoStartStopEnabled">Auto Start/Stop Streaming</label>
+                                                <br/>
+                                                <small style="font-size: 12px;padding-left: 10px;display:block">
+                                                    Start streaming when there is a viewer, Stops streaming when there is no viewer
                                                 </small>
                                             </div>
 
@@ -385,9 +477,17 @@
                                                         </div>
 
                                                         <div *ngIf="liveBroadcast.playListItemList.length!=0">
-                                                            <div class="col-xs-12 col-sm-12 text-left">
+                                                            <div class="col-xs-3 col-sm-3 text-left">
                                                                 <span class="help-block"
-                                                                    i18n="@@ResolutionHeight">Playlist URL</span>
+                                                                    >Name</span>
+                                                            </div>
+                                                            <div class="col-xs-6 col-sm-6 text-left">
+                                                                <span class="help-block"
+                                                                    >URL</span>
+                                                            </div>
+                                                            <div class="col-xs-3 col-sm-3 text-left">
+                                                                <span class="help-block"> Start Offset
+                                                                <small style="font-size: 12px;">(HH:MM:SS)</small></span>
                                                             </div>
                                                         </div>
 
@@ -397,11 +497,26 @@
                                                                     class="col-md-12 col-sm-12 col-xs-12"
                                                                     style="margin-bottom: 20px">
 
-                                                                    <div class="col-xs-11 col-sm-11 text-left">
+                                                                    <div class="col-xs-3 col-sm-3 text-left">
+                                                                        <input minlength="4" type="text"
+                                                                        class="form-control" [name]="'streamName'+i"
+                                                                        [(ngModel)]="playlistItem.name"
+                                                                         />
+                                                                    </div>
+
+                                                                    <div class="col-xs-6 col-sm-6 text-left">
                                                                         <input minlength="4" type="text"
                                                                             class="form-control" [name]="'streamUrl'+i"
                                                                             [(ngModel)]="playlistItem.streamUrl"
                                                                              />
+                                                                    </div>
+
+                                                                    <div class="col-xs-2 col-sm-2 text-left">
+                                                                        <input  type="text" class="form-control" [name]="'streamUrlSeekTimeMs'+i" value="00:00:00" (change)="seekTimeChanged($event.target.value, i)" />
+                                                    
+                                                                        <small *ngIf="!isTimeFormatCorrect(i)" class="text-danger">
+                                                                            Time format is not correct.
+                                                                        </small>
                                                                     </div>
 
                                                                     <div class="col-xs-1 col-sm-1 text-left">
@@ -417,9 +532,126 @@
                                                         </div>
 
                                                         <div class="text-left" style="margin-top: 10px;">
-                                                            <button type="button" class="btn btn-default"
-                                                                (click)="addPlaylistItem()" i18n="@@newLiveStreamCreateButton">
-                                                                Add Playlist Item</button>
+                                                          
+                                                                <button type="button" data-toggle="dropdown" class="btn btn-default" i18n="@@newPlaylistCreateButton">
+                                                                    Add Playlist Item <span class="caret"></span></button>
+                                                                <ul class="dropdown-menu dropdown-menu-left">
+                                                                    <li>
+                                                                        <a (click)="addPlaylistItemDirectly()" role="button">Add URL Directly</a>
+                                                                    </li>
+                                                                    <li>
+                                                                        <a (click)="addPlaylistItemFromVoDs()" role="button">Add From VoDs</a>
+                                                                    </li>
+                                                                </ul>
+                                                
+                                                                <div class="row card" *ngIf="directUrlAdding">
+                                                                    
+                                                                    <div class="card-content">
+                                                                        <div class="form-group text-left">
+                                                                            <label>Name</label>
+                                                                            <input type="text" class="form-control" [name]="'streamUrl'"
+                                                                                [(ngModel)]="playListItemAdding.name" />
+                                                                        </div>
+                                                                        <div class="form-group text-left">
+                                                                            <label>Item URL</label>
+                                                                            <input type="text" class="form-control" [name]="'streamUrl'"
+                                                                                [(ngModel)]="playListItemAdding.streamUrl" />
+                                                                        </div>
+                                                                        <div class="form-group text-center">
+                                                
+                                                                            <button type="button" class="btn btn-fill btn-success"
+                                                                                (click)="addPlaylistItemDirectlyClicked()">
+                                                                                <i class="fa fa-spinner fa-pulse fa-1x fa-fw" *ngIf="playlistItemAddingActive"
+                                                                                    aria-hidden="true"></i>Add</button>
+                                                
+                                                                            <button type="button" class="btn btn-simple"
+                                                                                (click)="cancelAddingPlayListItem()">Cancel</button>
+                                                                        </div>
+                                                                    </div>
+                                                
+                                                
+                                                                </div>
+                                                
+                                                                <div class="row card" *ngIf="vodAdding">
+                                                                    
+                                                                    <div class="card-content">
+                                                                        <div class="form-group text-left">
+                                                                            <label>Search VoDs</label>
+                                                                            <input type="text" required minlength="4" name="vodName"
+                                                                                (keyup)="applyFilterPlaylistVod($event.target.value)" placeholder="Type vod name or vod id"
+                                                                                class="form-control">
+                                                                        </div>
+                                                
+                                                                        <div class="form-group text-left">
+                                                
+                                                                            <div *ngIf="filterValuePlaylistVoD.length == 0 "
+                                                                                style="margin-top: 20px;margin-bottom: 20px;text-align: center;">
+                                                                                VoD search results will appear here
+                                                                            </div>
+                                                                            <div *ngIf="vodTableDataForPlaylist.dataRows.length == 0 && filterValuePlaylistVoD.length > 3"
+                                                                                style="margin-top: 20px;margin-bottom: 20px;text-align: center;">
+                                                                                No VoD found with your search query
+                                                                            </div>
+                                                
+                                                                            <div *ngIf="vodTableDataForPlaylist.dataRows.length > 0">
+                                                                                <mat-table style="max-height: 300px;" [dataSource]="dataSourcePlaylistVod">
+                                                                                    <ng-container matColumnDef="select">
+                                                                                        <mat-header-cell *matHeaderCellDef>#
+                                                                                        </mat-header-cell>
+                                                                                        <mat-cell *matCellDef="let row">
+                                                                                            <mat-checkbox (click)="$event.stopPropagation()" 
+                                                                                                (change)="$event ? selectHandlerStreamsPlayListVoD(row.vodId) : null"
+                                                                                                [checked]="selectionPlaylistVoDs.isSelected(row.vodId)">
+                                                                                            </mat-checkbox>
+                                                                                        </mat-cell>
+                                                
+                                                                                    </ng-container>
+                                                
+                                                                                    <ng-container matColumnDef="name">
+                                                                                        <mat-header-cell *matHeaderCellDef [ngClass]="'playlist-name-column'"> VoD Name
+                                                                                        </mat-header-cell>
+                                                                                        <mat-cell [ngClass]="'playlist-name-column'" *matCellDef="let row">
+                                                                                            <div style="padding-left: 12px;">
+                                                                                                {{row.vodName}}
+                                                                                                <div style="font-size: 10px">VoD Id: {{row.vodId}}</div>
+                                                                                            </div>
+                                                                                        </mat-cell>
+                                                
+                                                                                    </ng-container>
+                                                
+                                                                                    <mat-header-row *matHeaderRowDef="['select','name']"></mat-header-row>
+                                                                                    <mat-row *matRowDef="let row; columns: ['select','name'];">
+                                                                                    </mat-row>
+                                                                                </mat-table>
+                                                                            </div>
+                                                
+                                                                        </div>
+                                                
+                                                                        <div class="form-group text-center">
+                                                                            <button type="button" [disabled]='playlistItemAdding' class="btn btn-fill btn-success"
+                                                                                (click)="addPlaylistItemFromVoDsClicked()">
+                                                                                <i class="fa fa-spinner fa-pulse fa-1x fa-fw" *ngIf="playlistItemAdding"
+                                                                                    aria-hidden="true"></i>Add</button>
+                                                
+                                                                            <button type="button" class="btn btn-simple"
+                                                                                (click)="cancelAddingPlayListItem()">Cancel</button>
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+
+                                                        </div>
+
+                                                        <div class="col-xs-12">
+                                                            <div class="checkbox">
+                                                                <input [(ngModel)]="scheduleToStart" id="scheduleToStart" name="scheduleToStart"
+                                                                    (change)="scheduleToStartChanged($event.target.checked)" type="checkbox">
+                                            
+                                                                <label for="scheduleToStart">
+                                                                    Schedule to Start Automatically
+                                                                </label>
+                                                            </div>
+                                            
+                                                            <input type="text" class="form-control datetimepickerAddPlaylist" name="plannedStartDate" placeholder="No Set" />
                                                         </div>
 
                                                         <div>
@@ -477,7 +709,7 @@
                                              <!-- Checkbox Column -->
                                             <ng-container matColumnDef="select" >
                                                 
-                                                <mat-header-cell *matHeaderCellDef>
+                                                <mat-header-cell *matHeaderCellDef >
                                                     <mat-checkbox (change)="$event ? masterToggleStreams() : null"
                                                                   [checked]="selectionStreams.hasValue() && isAllStreamsSelected()"
                                                                   [indeterminate]="selectionStreams.hasValue() && !isAllStreamsSelected()">
@@ -539,32 +771,37 @@
                                                     mat-sort-header>Status </mat-header-cell>
                                                 <mat-cell [ngClass]="'status-column'" *matCellDef="let row">
 
-
                                                     <ng-container [ngSwitch]="row.status">
                                                         <ng-container *ngSwitchCase="'created'">
                                                             <i class="fa fa-circle text-muted">&nbsp;</i>Offline
 
                                                         </ng-container>
                                                         <ng-container *ngSwitchCase="'broadcasting'">
-                                                            
-                                                            <i class="fa fa-circle " style="color:#28a745"
-                                                                *ngSwitchCase="'broadcasting'">&nbsp;</i>
+                                                            <div matTooltip="{{getStatInfo(row)}}">
+                                                                <i class="fa fa-circle " style="color:{{getStreamHealthColor(row)}}"
+                                                                    *ngSwitchCase="'broadcasting'">&nbsp;</i>
                                                                 Broadcasting
-
-                                                            <ng-container *ngIf="row.speed > 0">
-                                                                <i data-toggle="tooltip" i18n-title title="Speed">
-                                                                    {{row.speed| number : '1.2-2'}}x</i>
-                                                            </ng-container>
+                                                                <ng-container *ngIf="row.speed > 0">
+                                                                    <i data-toggle="tooltip" i18n-title title="Speed">
+                                                                        {{row.speed| number : '1.2-2'}}x</i>
+                                                                </ng-container>
+                                                                <i class="fa fa-info-circle " *ngIf="getStreamDiagnose(row) != ''"></i>
+                                                            </div>
 
 
                                                         </ng-container>
                                                         <ng-container *ngSwitchCase="'finished'">
                                                             <i class="fa fa-circle text-muted"
-                                                                *ngSwitchCase="'finished'">&nbsp;</i>Offline
+                                                                *ngSwitchCase="'finished'">&nbsp;</i><div>Offline</div>
+                                                        </ng-container>
+                                                        <ng-container *ngSwitchCase="'terminated_unexpectedly'">
+                                                            <i class="fa fa-circle text-muted"
+                                                                *ngSwitchCase="'terminated_unexpectedly'">&nbsp;</i><div matTooltip="Terminated unexpectedly">Offline*</div>
+                                                               
                                                         </ng-container>
                                                         <ng-container *ngSwitchCase="'preparing'">
-                                                            <i class="fa fa-circle " style="color:#ffc107"
-                                                                *ngSwitchCase="'preparing'">&nbsp;</i>Preparing
+                                                            <i class="fa fa-circle " style="color:#ff9800"
+                                                                *ngSwitchCase="'preparing'">&nbsp;</i><div>Preparing</div>
                                                         </ng-container>
 
                                                     </ng-container>
@@ -605,6 +842,24 @@
 
                                             </ng-container>
 
+                                            <ng-container matColumnDef="extradata">
+                                                <mat-header-cell [ngClass]="'extradata-column'" *matHeaderCellDef
+                                                > Extradata</mat-header-cell>
+                                                <mat-cell [ngClass]="'extradata-column'" *matCellDef="let row" style="font-size: 12px;">
+
+                                                    <ng-container [ngSwitch]="row.type" >
+                                                        <ng-container *ngSwitchCase="'playlist'">
+                                                            <ng-container *ngIf="row.status=='broadcasting'">
+                                                                Playing Index: {{row.currentPlayIndex}}<br/>
+                                                                Playing Time: {{getPlayListCurrentTime(row)}} <br/>
+                                                            </ng-container>
+                                                           Playlist Length: {{getPlayListDuration(row)}}
+                                                        </ng-container>
+                                                    </ng-container>
+                                                </mat-cell>
+                                            </ng-container>
+                                       
+
 
                                             <ng-container matColumnDef="actions">
                                                 <mat-header-cell [ngClass]="'action-column'" *matHeaderCellDef
@@ -630,7 +885,7 @@
                                                                     <!-- Start button IP Camera & Stream Source -->
 
                                                                     <li
-                                                                        *ngIf="(row.type=='streamSource' || row.type=='ipCamera' || row.type=='playlist') && row.status!='broadcasting'">
+                                                                        *ngIf="(row.type=='streamSource' || row.type=='ipCamera' || row.type=='playlist' || row.type=='NDI') && row.status!='broadcasting' && row.status!='preparing'">
                                                                         <a class="dropdown-link"
                                                                             (click)="startStreams(row.streamId)">
                                                                             <ng-container i18n="@@startBroadcast">Start
@@ -641,7 +896,7 @@
                                                                     <!-- Stop button IP Camera & Stream Source-->
 
                                                                     <li
-                                                                        *ngIf="(row.type=='streamSource' || row.type=='ipCamera' || row.type=='playlist') && row.status=='broadcasting'">
+                                                                        *ngIf="(row.type=='streamSource' || row.type=='ipCamera' || row.type=='playlist' || row.type=='NDI') && (row.status=='broadcasting' || row.status=='preparing')">
                                                                         <a class="dropdown-link"
                                                                             (click)="stopStreams(row.streamId)">
                                                                             <ng-container i18n="@@stopBroadcast">Stop
@@ -649,13 +904,33 @@
                                                                         </a>
                                                                     </li>
 
-                                                                    <!-- Edit RTMP Endpoints -->
+                                                                    <!-- Edit ReStream Endpoints -->
 
                                                                     <li *ngIf="row.type!='VoD'">
                                                                         <a class="dropdown-link"
-                                                                            (click)="openRTMPEndpointDialog(row)">
-                                                                            <ng-container i18n="@@editRTMPEndpoint">Edit
-                                                                                RTMP Endpoints</ng-container>
+                                                                            (click)="openReStreamEndpointDialog(row)">
+                                                                            <ng-container i18n="@@editReStreamEndpoint">
+                                                                                Edit ReStreaming Endpoints</ng-container>
+                                                                        </a>
+                                                                    </li>
+
+                                                                    <!-- Play With WebRTC -->
+
+                                                                    <li>
+                                                                        <a class="dropdown-link"
+                                                                            (click)="playWithProtocol(row.streamId,'webrtc')">
+                                                                            <ng-container i18n="@@playWithProtocol">
+                                                                                Play With WebRTC</ng-container>
+                                                                        </a>
+                                                                    </li>
+
+                                                                    <!-- Play With HLS -->
+
+                                                                    <li>
+                                                                        <a class="dropdown-link"
+                                                                            (click)="playWithProtocol(row.streamId,'hls')">
+                                                                            <ng-container i18n="@@playWithProtocol">
+                                                                                Play With HLS</ng-container>
                                                                         </a>
                                                                     </li>
 
@@ -753,7 +1028,7 @@
                                                         <button
                                                             *ngIf="row.status=='broadcasting' && (appSettings.webRTCEnabled == true|| appSettings.hlsMuxingEnabled == true) "
                                                             data-toggle="tooltip" i18n-title title="Play Stream"
-                                                            (click)="playLive(row.streamId)"
+                                                            (click)="playLive(row.streamId, row.type, row.subTrackStreamIds)"
                                                             class="btn btn-success btn-simple btn-magnify btn-xs big-icons"
                                                             type="button">
                                                             <span class="btn-label">
@@ -822,7 +1097,7 @@
 
                                                         <!-- Edit Playlist Button -->
 
-                                                        <button *ngIf="row.status!='broadcasting'&& row.type=='playlist'"
+                                                        <button *ngIf="row.type=='playlist'"
                                                             (click)="openPlaylistEditDialog(row)" title="Edit"
                                                             data-toggle="tooltip"
                                                             class="btn btn-simple btn-magnify btn-info btn-xs big-icons"
@@ -838,7 +1113,6 @@
                                                 </mat-cell>
 
                                             </ng-container>
-
                                             <mat-header-row *matHeaderRowDef="displayedColumnsStreams"></mat-header-row>
                                             <mat-row *matRowDef="let row; columns: displayedColumnsStreams;">
                                             </mat-row>
@@ -873,7 +1147,7 @@
                                 <div class=" text-right">
                                     <div>
                                         <button class="btn btn-fill btn-success" (click)="openVodUploadDialog()"
-                                            data-toggle="dropdown" role="button">Upload Recording
+                                            data-toggle="dropdown" role="button">Upload VoD
                                         </button>
                                     </div>
                                     <div>
@@ -886,7 +1160,7 @@
                                     <br>
                                     <div class="mat-container mat-elevation-z0">
 
-                                        <mat-table [dataSource]="dataSourceVod" matSort
+                                        <mat-table [dataSource]="dataSourceVod" matSort style="overflow: visible !important;"
                                             (matSortChange)="sortVodList($event)">
 
                                              <!-- Checkbox Column -->
@@ -949,10 +1223,65 @@
                                             </ng-container>
 
                                             <ng-container matColumnDef="actions" >
-                                                <mat-header-cell *matHeaderCellDef class="justify-flex-end"> Actions
+                                                <mat-header-cell  [ngClass]="'action-column'" *matHeaderCellDef class="text-right"> Actions
                                                 </mat-header-cell>
 
-                                                <mat-cell *matCellDef="let row" class="justify-flex-end">
+
+                                                <mat-cell style="overflow: visible !important; "
+                                                    [ngClass]="'action-column'" *matCellDef="let row"
+                                                    class="text-right">
+
+                                                <div style="font-size: 1.1em">
+                                                    <ul class="nav navbar-right"  >
+                                                        <li (click)="contextDropdownClicked()" class="dropdown">
+                                                            <a href="#" class="dropdown-toggle btn-magnify"
+                                                                data-toggle="dropdown">
+                                                                <i class="ti-menu-alt"></i>
+                                                                <span class="notification"></span>
+                                                                <b class="caret"></b>
+                                                                <p class="hidden-md hidden-lg">
+                                                                </p>
+                                                            </a>
+                                                            <ul class="dropdown-menu">
+
+                                                                <!-- Copy Embed Code -->
+                                                                <li>
+                                                                    <a (click)="copyVoDEmbedCode(row.vodName, row.type, row.vodId, row.filePath)"
+                                                                        class="dropdown-link">
+                                                                        <ng-container>Copy Embed code</ng-container>
+                                                                    </a>
+                                                                </li>
+
+                                                                <li>
+                                                                    <a (click)="copyVoDUrl(row.filePath)"
+                                                                        class="dropdown-link">
+                                                                        <ng-container>Copy VoD URL</ng-container>
+                                                                    </a>
+                                                                </li>
+
+                                                                <!-- Download -->
+
+                                                                <li>
+                                                                    <a class="dropdown-link"
+                                                                        (click)="downloadFile(row.vodName ,row.type,row.vodId, row.streamId, row.filePath)">
+                                                                        <ng-container>Download</ng-container>
+                                                                    </a>
+                                                                </li>
+
+                                                                <!-- Delete VoD -->
+
+                                                                <li>
+                                                                    <a class="dropdown-link"
+                                                                        (click)="deleteVoD(row.vodName, row.vodId, row.type)">
+                                                                        <ng-container>Delete</ng-container>
+                                                                    </a>
+                                                                </li>
+
+                                                            </ul>
+                                                        </li>
+
+                                                    </ul>
+
                                                     <button
                                                         (click)="playVoD(row.vodName ,row.type,row.vodId, row.streamId, row.filePath)"
                                                         class="btn btn-success btn-simple btn-magnify btn-xs big-icons"
@@ -962,35 +1291,7 @@
                                                         </span>
                                                     </button>
 
-                                                    <button (click)="copyVoDEmbedCode(row.vodName, row.type, row.vodId, row.filePath)"
-                                                        data-toggle="tooltip" i18n-title
-                                                        title="Copy Live Embed Code to Clipboard"
-                                                        class="btn btn-simple btn-magnify btn-info btn-xs big-icons"
-                                                        type="button">
-                                                        <span class="btn-label">
-                                                            <i class="ti-share"></i>
-                                                        </span>
-                                                    </button>
-
-
-                                                    <a (click)="downloadFile(row.vodName ,row.type,row.vodId, row.streamId, row.filePath)"
-                                                        download>
-                                                        <button data-toggle="tooltip" i18n-title title="VoD Downloading"
-                                                            class="btn btn-simple btn-magnify btn-info btn-xs big-icons"
-                                                            type="button">
-                                                            <span class="btn-label">
-                                                                <i class="ti-download"></i>
-                                                            </span>
-                                                        </button>
-                                                    </a>
-
-                                                    <button (click)="deleteVoD(row.vodName, row.vodId, row.type)"
-                                                        class="btn btn-simple btn-magnify btn-danger btn-xs big-icons"
-                                                        type="button">
-                                                        <span class="btn-label">
-                                                            <i class="ti-close"></i>
-                                                        </span>
-                                                    </button>
+                                                </div>
 
                                                 </mat-cell>
                                             </ng-container>
@@ -1058,6 +1359,15 @@
                                                                         H.264 
                                                                     </label>
                                                                 </div>
+                                                                <div class="checkbox">
+                                                                    <input enabled id="h265Encoder" name="h265Encoder"
+                                                                        [(ngModel)]="appSettings.h265Enabled"
+                                                                        type="checkbox">
+
+                                                                    <label for="h265Encoder">
+                                                                        H.265  
+                                                                    </label>
+                                                                </div>
                                                                 <p class="category text-left">Explicitly required for MP4 Recording and HLS Streaming</p>  
                                                         </div>
                                                         <div class="col-xs-12">
@@ -1073,10 +1383,23 @@
                                                                 <p class="category text-left">Explicitly required for WebM Recording</p>  
                                                                 
                                                         </div>
+                                                        <div class="col-xs-12">
+                                                            <div class="checkbox">
+                                                                <input id="av1Encoder" name="av1Encoder"
+                                                                    [(ngModel)]="appSettings.av1Enabled"
+                                                                    type="checkbox">
+
+                                                                <label for="av1Encoder">
+                                                                    AV1 
+                                                                </label>
+                                                            </div>
+                                                            <p class="category text-left">Explicitly required for WebM Recording</p>  
+                                                            
+                                                        </div>
                                                         
                                                         <div class="col-xs-12" style="margin-top:24px">
                                                                 <div *ngIf="appSettings.vp8Enabled && appSettings.h264Enabled" class="category text-left">
-                                                                    <i class="fa fa-info-circle"></i>
+                                                                    <i class="fa fa-info-circle" style="font-size: 20px;color:#DD0330"></i>
                                                                     If you want to have both VP8 and H.264 streaming, you should add at least one adaptive bitrate below.
                                                                 </div>  
                                                                 
@@ -1245,12 +1568,12 @@
                                                     </legend>
                                                 </div>
 
-                                                <div *ngIf="!appSettings.h264Enabled"
+                                                <div *ngIf="!appSettings.h264Enabled && !appSettings.h265Enabled"
                                                     class="card-content text-left">
                                                         <i style="font-size: 20px;color:#DD0330"
-                                                            class="fa fa-exclamation-circle"></i> H.264 is not enabled. Please enable H.264 for HLS Streaming
+                                                            class="fa fa-exclamation-circle"></i> H.264 or H.265 is not enabled. Please enable H.264 or H.265 for HLS Streaming
                                                 </div>
-                                                <div *ngIf="appSettings.h264Enabled" class="card-content text-left">
+                                                <div *ngIf="appSettings.h264Enabled || appSettings.h264Enabled" class="card-content text-left">
 
                                                         <div class="form-group">
                                                             <div class="col-sm-12 col-md-12 text-left">
@@ -1340,10 +1663,10 @@
                                                 </div>
                                                 
 
-                                                <div *ngIf="!appSettings.h264Enabled"
+                                                <div *ngIf="!appSettings.h264Enabled && !appSettings.h265Enabled"
                                                     class="form-group text-left" style="margin-left:0px;">
                                                         <i style="font-size: 20px;color:#DD0330"
-                                                            class="fa fa-exclamation-circle"></i> H.264 is not enabled. Please enable H.264 for DASH Streaming
+                                                            class="fa fa-exclamation-circle"></i> H.264 or H.265 is not enabled. Please enable H.264 or H.265 for DASH Streaming
                                                 </div>
 
                                                 <div *ngIf=!isEnterpriseEdition class="form-group text-left" style="margin-left:0px;">
@@ -1355,7 +1678,7 @@
                                                     </div>
                                                 </div>
 
-                                                <div *ngIf="appSettings.h264Enabled && isEnterpriseEdition" class="card-content text-left">
+                                                <div *ngIf="(appSettings.h264Enabled || appSettings.h265Enabled) && isEnterpriseEdition" class="card-content text-left">
 
                                                         <div class="form-group">
                                                             <div class="col-sm-12 col-md-12 text-left">
@@ -1426,11 +1749,12 @@
                                                                         id="lLDashEnabled" name="lLDashEnabled"
                                                                         type="checkbox">
 
-                                                                    <label for="lLDashEnabled"
-                                                                        i18n="@@lLDashEnabled">
+                                                                    <label for="lLDashEnabled" i18n="@@lLDashEnabled">
                                                                         Enable Low Latency DASH Streaming(CMAF)
+                                                                        <a matTooltip="Minimizes delay for DASH players. This configures the stream to allow players to begin playback before video segments are fully finished, lowering live latency down on supported players.">
+                                                                            <i style="font-size: 20px;" class="fa fa-info-circle"></i>
+                                                                        </a>
                                                                     </label>
-
                                                                 </div>
                                                             </div>
                                                         </div>
@@ -1443,9 +1767,11 @@
                                                                         id="lLHLSEnabled" name="lLHLSEnabled"
                                                                         type="checkbox">
 
-                                                                    <label for="lLHLSEnabled"
-                                                                        i18n="@@lLHLSEnabled">
+                                                                    <label for="lLHLSEnabled" i18n="@@lLHLSEnabled">
                                                                         Enable Low Latency HLS Streaming(CMAF)
+                                                                        <a matTooltip="Generates an LL-HLS playlist using the same CMAF segments created for DASH. This allows you to deliver low-latency streaming to iOS and Safari devices without re-encoding or doubling your storage usage.">
+                                                                            <i style="font-size: 20px;" class="fa fa-info-circle"></i>
+                                                                        </a>
                                                                     </label>
 
                                                                 </div>
@@ -1653,12 +1979,12 @@
                                                 </div>
                                                 <div class="card-content text-left">
                                                     <div class="form-group">
-                                                        <div *ngIf="!appSettings.h264Enabled" class="col-xs-12 card-content category text-left" style="font-size:16px" >
+                                                        <div *ngIf="!appSettings.h264Enabled && !appSettings.h265Enabled" class="col-xs-12 card-content category text-left" style="font-size:16px" >
                                                             <i
                                                                 class="fa fa-exclamation-circle"></i>
-                                                                H.264 is not enabled. Please enable H.264 for MP4 Recording
+                                                                H.264 or H.265 is not enabled. Please enable H.264 or H.265 for MP4 Recording
                                                         </div>
-                                                        <div *ngIf="appSettings.h264Enabled">
+                                                        <div *ngIf="appSettings.h264Enabled || appSettings.h265Enabled">
                                                             <div class="col-xs-12">
                                                                 <div class="checkbox">
                                                                     <input
@@ -1674,12 +2000,12 @@
                                                             </div>
                                                         </div>
 
-                                                        <div *ngIf="!appSettings.vp8Enabled" class="col-xs-12 card-content category text-left" style="font-size:16px" >
+                                                        <div *ngIf="!appSettings.vp8Enabled && !appSettings.av1Enabled" class="col-xs-12 card-content category text-left" style="font-size:16px" >
                                                             <i 
                                                                 class="fa fa-exclamation-circle"></i> 
-                                                                VP8 is not enabled. Please enable VP8 for WebM Recording
+                                                                VP8 or AV1 is not enabled. Please enable VP8 or AV1 for WebM Recording
                                                         </div>
-                                                        <div *ngIf="appSettings.vp8Enabled">
+                                                        <div *ngIf="appSettings.vp8Enabled || appSettings.av1Enabled">
                                                             <div class="col-xs-12">
                                                                 <div class="checkbox">
                                                                     <input
@@ -1746,19 +2072,13 @@
                                                                         <div class="col-sm-12 text-left col-md-12">
                                                                             <label class="col-sm-12 col-md-3 control-label"
                                                                                 style="min-width: 160px; "
-                                                                                i18n="@@s3RegionName">Region Name*</label>
+                                                                                i18n="@@s3RegionName">Region Name</label>
                                                                             <div class="col-sm-12 text-left col-md-10">
                                                                                 <input style="min-width: 125px;"
                                                                                     #s3RegionName="ngModel"
                                                                                     [(ngModel)]="appSettings.s3RegionName"
-                                                                                    class="form-control" name="s3RegionName" required
-                                                                                    type="text"
-                                                                                    required/>
-                                                                                <small
-                                                                                    [hidden]="s3RegionName.valid || !f.submitted"
-                                                                                    class="text-danger">
-                                                                                    S3 Region Name is Required.
-                                                                                </small>
+                                                                                    class="form-control" name="s3RegionName" 
+                                                                                    type="text"/>
                                                                             </div>
                                                                         </div>
             
@@ -1841,18 +2161,13 @@
                                                             </div>
                                                         </div>
 
-                                                        
-                                                        
-                                                        
-                                                            
-                                                            
-
                                                     </div>
                                                 </div>
                                                 <div class="card-header">
                                                     <legend class="text-left" i18n="@@Security">
                                                         Stream Security
                                                     </legend>
+                                                   
                                                 </div>
 
                                                 <div class="card-content text-left">
@@ -1869,10 +2184,11 @@
                                                             </div>
                                                         </div>
 
-                                                        <div *ngIf=isEnterpriseEdition class="col-xs-12 ">
-                                                            <div class="checkbox">
-                                                                <input [(ngModel)]="appSettings.publishTokenControlEnabled"
-                                                                    id="publishTokenControlEnabled" name="publishTokenControlEnabled"
+                                                        <div *ngIf=isEnterpriseEdition class="col-xs-12">
+                                                            <label>One-time Tokens*</label>
+                                                            <div class="checkbox" style="margin-left: 10px;">
+                                                                <input [(ngModel)]="appSettings.publishTokenControlEnabled" 
+                                                                    id="publishTokenControlEnabled" (ngModelChange)="onPublishTokenControlChange()" name="publishTokenControlEnabled"
                                                                     type="checkbox">
 
                                                                 <label for="publishTokenControlEnabled">
@@ -1884,11 +2200,9 @@
                                                                             class="fa fa-info-circle"></i></a>
                                                                 </label>
                                                             </div>
-                                                        </div>
-                                                        <div *ngIf=isEnterpriseEdition class="col-xs-12 ">
-                                                            <div class="checkbox">
+                                                            <div class="checkbox" style="margin-left: 10px;">
                                                                 <input [(ngModel)]="appSettings.playTokenControlEnabled"
-                                                                    id="playTokenControlEnabled" name="playTokenControlEnabled"
+                                                                    id="playTokenControlEnabled" (ngModelChange)="onPlayTokenControlChange()" name="playTokenControlEnabled"
                                                                     type="checkbox">
 
                                                                 <label for="playTokenControlEnabled">
@@ -1901,17 +2215,17 @@
                                                                 </label>                                                                
                                                             </div>
                                                         </div>
+                                        
+                                                        <div *ngIf=isEnterpriseEdition class="col-xs-12 " style="margin-top:12px">
+                                                            <label>Time-based One-time Password(TOTP)*</label>
 
-                                                        
-
-                                                        <div *ngIf=isEnterpriseEdition class="col-xs-12 ">
-                                                            <div class="checkbox">
+                                                            <div class="checkbox" style="margin-left: 1dvb;" >
                                                                 <input [(ngModel)]="appSettings.enableTimeTokenForPublish"
-                                                                    id="enableTimeTokenForPublish" name="enableTimeTokenForPublish"
+                                                                    id="enableTimeTokenForPublish" (ngModelChange)="onEnableTimeTokenForPublishChange()"  name="enableTimeTokenForPublish"
                                                                     type="checkbox">
 
                                                                 <label for="enableTimeTokenForPublish">
-                                                                    Enable Time-based One-time Password(TOTP) for Publishing <a
+                                                                    Publish with TOTP <a
                                                                         href="https://antmedia.io/docs/guides/developer-sdk-and-api/rest-api-guide/stream-security/#7-time-based-one-time-password"
                                                                         target="_blank"
                                                                         matTooltip="After enabling this option, publishing can be done with TOTP"><i
@@ -1919,7 +2233,8 @@
                                                                             class="fa fa-info-circle"></i></a>
                                                                 </label>                                                                
                                                             </div>
-                                                            <div *ngIf="appSettings.enableTimeTokenForPublish && isEnterpriseEdition" class="col-xs-12" style="margin-top:12px">
+                                                            <div *ngIf="appSettings.enableTimeTokenForPublish && isEnterpriseEdition"
+                                                                 class="col-xs-12" style="margin-top:12px">
                                                                 <label i18n="@@jwtFilter">
                                                                     Secret for TOTP Publishing
                                                                 </label>
@@ -1938,16 +2253,13 @@
                                                                     </button>
                                                                 </div>
                                                             </div>
-                                                        </div>
-
-                                                        <div *ngIf=isEnterpriseEdition class="col-xs-12 ">
-                                                            <div class="checkbox">
+                                                            <div class="checkbox" style="margin-left: 10px;clear:both" >
                                                                 <input [(ngModel)]="appSettings.enableTimeTokenForPlay"
-                                                                    id="enableTimeTokenForPlay" name="enableTimeTokenForPlay"
+                                                                    id="enableTimeTokenForPlay" (ngModelChange)="onEnableTimeTokenForPlayChange()" name="enableTimeTokenForPlay"
                                                                     type="checkbox">
 
                                                                 <label for="enableTimeTokenForPlay">
-                                                                    Enable Time-based One-time Password(TOTP) for Playing <a
+                                                                    Play with TOTP <a
                                                                         href="https://antmedia.io/docs/guides/developer-sdk-and-api/rest-api-guide/stream-security/#7-time-based-one-time-password"
                                                                         target="_blank"
                                                                         matTooltip="After enabling this option, playing can be done with TOTP"><i
@@ -1975,10 +2287,7 @@
                                                                     </button>
                                                                 </div>
                                                             </div>
-
                                                         </div>
-
-
 
                                                         <div *ngIf=!isEnterpriseEdition class="text-left">
                                                             <div class="col-xs-12">
@@ -1992,9 +2301,87 @@
                                                         </div>
 
 
+                                                        <div *ngIf=!isEnterpriseEdition class="text-left">
+                                                            <div class="col-xs-12">
+                                                                <label
+                                                                        i18n="not Enterprise@@notEnterpriseEditionMessage">
+                                                                    Get <a
+                                                                        href="https://antmedia.io/#products">Enterprise
+                                                                    Edition</a> to use JWT Stream for Filter feature.
+                                                                </label>
+                                                            </div>
+                                                        </div>
 
-                                                        <div class="col-xs-12">
-                                                            <div class="checkbox">
+                                                        <div *ngIf="isEnterpriseEdition" class="col-xs-12 " style="margin-top:12px">
+                                                            <label>JWT Tokens*</label>
+                                                            <div class="checkbox" style="margin-left: 12px;" >
+                                                                <input [(ngModel)]="appSettings.publishJwtControlEnabled"
+                                                                (ngModelChange)="onPublishJwtControlEnabledChange()"
+                                                                       id="publishJwtControlEnabled" name="publishJwtControlEnabled"
+                                                                       type="checkbox">
+
+                                                                <label for="publishJwtControlEnabled">
+                                                                    Publish with JWT Tokens <a
+                                                                        href="https://antmedia.io/docs/guides/developer-sdk-and-api/rest-api-guide/stream-security/#6-jwt-stream-security-filter"
+                                                                        target="_blank"
+                                                                        matTooltip="By enabling this option, jwt tokens are required for publishing. Publish request without tokens will not be streamed. Click for more information."><i
+                                                                        style="font-size: 20px;"
+                                                                        class="fa fa-info-circle"></i></a>
+                                                                </label>
+                                                            </div>
+                                                            <div class="checkbox" style="margin-left: 12px;" >
+                                                                <input [(ngModel)]="appSettings.playJwtControlEnabled"
+                                                                       id="playJwtControlEnabled" name="playJwtControlEnabled"
+                                                                       (ngModelChange)="onPlayJwtControlEnabledChange()"
+
+                                                                       type="checkbox">
+
+                                                                <label for="playJwtControlEnabled">
+                                                                    Play with JWT Tokens <a
+                                                                        href="https://antmedia.io/docs/guides/developer-sdk-and-api/rest-api-guide/stream-security/#6-jwt-stream-security-filter"
+                                                                        target="_blank"
+                                                                        matTooltip="By enabling this option, jwt tokens are required for playing. Play request without tokens will not be streamed. Click for more information."><i
+                                                                        style="font-size: 20px;"
+                                                                        class="fa fa-info-circle"></i></a>
+                                                                </label>
+                                                               
+                                                            </div>
+                                                            <div *ngIf="appSettings.publishJwtControlEnabled || appSettings.playJwtControlEnabled && isEnterpriseEdition" class="col-xs-12" style="margin-top:12px">
+                                                                <label i18n="@@jwtFilter">
+                                                                    Secret key for JWT Tokens<a
+                                                                        matTooltip="Please enter at least 32 character"><i
+                                                                        class="fa fa-info-circle"></i></a>
+                                                                </label>
+    
+                                                                <div>
+                                                                    <textarea name="jwtStreamSecretKey" minlength="32"  #jwtStreamSecretKey="ngModel" [disabled]="!appSettings.publishJwtControlEnabled && !appSettings.playJwtControlEnabled"
+                                                                              [(ngModel)]="appSettings.jwtStreamSecretKey"
+                                                                              type="textarea" class="form-control"
+                                                                              placeholder="Please write at least 32 character"
+                                                                              rows="1">{{appSettings.jwtStreamSecretKey}}
+                                                                    </textarea>
+                                                                    <small [hidden]="(jwtStreamSecretKey.valid || !appSettings.publishJwtControlEnabled || !appSettings.playJwtControlEnabled) || (!f.submitted)"
+                                                                           class="text-danger">
+                                                                        JWT Stream Secret Key should at least 32 character
+                                                                    </small>
+                                                                    <button
+                                                                            (click)="setJwtStreamFilterString(32)" class="btn pull-right btn-default" style="margin:5px"
+                                                                            type="button">
+                                                                        Generate
+                                                                    </button>
+                                                                </div>
+                                                            </div>
+                                                        </div>
+
+                                                        <div *ngIf="isEnterpriseEdition" class="col-xs-12 " style="margin-top:12px;margin-bottom: 12px;">
+                                                            <small>*One Token Type at a Time for Publish or Play</small>
+                                                        </div>
+
+                                                        <div class="col-xs-12" style="margin-top:12px">
+                                                            <label>
+                                                               General
+                                                            </label>
+                                                            <div class="checkbox" style="margin-left: 12px;">
                                                                 <input [(ngModel)]="acceptAllStreams"
                                                                     id="acceptOnlyStreamsInDataStore"
                                                                     name="acceptOnlyStreamsInDataStore" type="checkbox">
@@ -2008,76 +2395,6 @@
                                                             </div>
                                                         </div>
 
-                                                        <div *ngIf=!isEnterpriseEdition class="text-left">
-                                                            <div class="col-xs-12">
-                                                                <label
-                                                                        i18n="not Enterprise@@notEnterpriseEditionMessage">
-                                                                    Get <a
-                                                                        href="https://antmedia.io/#products">Enterprise
-                                                                    Edition</a> to use JWT Stream for Filter feature.
-                                                                </label>
-                                                            </div>
-                                                        </div>
-
-                                                        <div *ngIf="isEnterpriseEdition" class="col-xs-12 ">
-                                                            <div class="checkbox">
-                                                                <input [(ngModel)]="appSettings.publishJwtControlEnabled"
-                                                                       id="publishJwtControlEnabled" name="publishJwtControlEnabled"
-                                                                       type="checkbox">
-
-                                                                <label for="publishJwtControlEnabled">
-                                                                    Publish with JWT Filter for Stream <a
-                                                                        href="https://antmedia.io/docs/guides/developer-sdk-and-api/rest-api-guide/stream-security/#6-jwt-stream-security-filter"
-                                                                        target="_blank"
-                                                                        matTooltip="By enabling this option, jwt tokens are required for publishing. Publish request without tokens will not be streamed. Click for more information."><i
-                                                                        style="font-size: 20px;"
-                                                                        class="fa fa-info-circle"></i></a>
-                                                                </label>
-                                                            </div>
-                                                        </div>
-
-                                                        <div *ngIf=isEnterpriseEdition class="col-xs-12 ">
-                                                            <div class="checkbox">
-                                                                <input [(ngModel)]="appSettings.playJwtControlEnabled"
-                                                                       id="playJwtControlEnabled" name="playJwtControlEnabled"
-                                                                       type="checkbox">
-
-                                                                <label for="playJwtControlEnabled">
-                                                                    Play with JWT Filter for Stream <a
-                                                                        href="https://antmedia.io/docs/guides/developer-sdk-and-api/rest-api-guide/stream-security/#6-jwt-stream-security-filter"
-                                                                        target="_blank"
-                                                                        matTooltip="By enabling this option, jwt tokens are required for playing. Play request without tokens will not be streamed. Click for more information."><i
-                                                                        style="font-size: 20px;"
-                                                                        class="fa fa-info-circle"></i></a>
-                                                                </label>
-                                                            </div>
-                                                        </div>
-
-                                                        <div *ngIf="appSettings.publishJwtControlEnabled || appSettings.playJwtControlEnabled && isEnterpriseEdition" class="col-xs-12" style="margin-top:12px">
-                                                            <label i18n="@@jwtFilter">
-                                                                Secret key for JWT Stream Filter<a
-                                                                    matTooltip="Please enter at least 32 character"><i
-                                                                    class="fa fa-info-circle"></i></a>
-                                                            </label>
-
-                                                            <div>
-                                                                <textarea name="jwtStreamSecretKey" minlength="32"  #jwtStreamSecretKey="ngModel" [disabled]="!appSettings.publishJwtControlEnabled && !appSettings.playJwtControlEnabled"
-                                                                          [(ngModel)]="appSettings.jwtStreamSecretKey"
-                                                                          type="textarea" class="form-control"
-                                                                          placeholder="Please write at least 32 character"
-                                                                          rows="1">{{appSettings.jwtStreamSecretKey}}
-                                                                </textarea>
-                                                                <small [hidden]="(jwtStreamSecretKey.valid || !appSettings.publishJwtControlEnabled || !appSettings.playJwtControlEnabled) || (!f.submitted)"
-                                                                       class="text-danger">
-                                                                    JWT Stream Secret Key should at least 32 character
-                                                                </small>
-                                                                <button
-                                                                        (click)="setJwtStreamFilterString(32)" class="btn pull-right btn-default" style="margin:5px"
-                                                                        type="button">
-                                                                    Generate
-                                                                </button>
-                                                            </div>
-                                                        </div>
 
                                                     </div>
                                                 </div>
@@ -2169,6 +2486,100 @@
                                                         </div>
                                                     </div>
                                                 </div>
+
+                                                <div class="card-header">
+                                                    <legend class="text-left" i18n="@@Security">
+                                                        Push Notification
+                                                    </legend>
+                                                </div>
+                                                <div class="card-content text-left">
+                                                    <div class="form-group">
+                                                        <div class="col-xs-12">
+                                                            <label style="font-size: 18px">
+                                                                Firebase Cloud Messaging
+                                                            </label>
+                                                        </div>
+                                                        <div class="col-xs-12">
+                                                            <label for="fcmPrivateKeyJSON">
+                                                                Private Key JSON
+                                                            </label>
+                                                            <div>
+                                                                <textarea name="fcmPrivateKeyJSON"
+                                                                          (keydown.enter)="false"
+                                                                          [(ngModel)]="appSettings.firebaseAccountKeyJSON"
+                                                                          type="textarea" class="form-control"
+                                                                          placeholder="Copy and paste your Private Key JSON content"
+                                                                          rows="3">{{appSettings.firebaseAccountKeyJSON}}
+                                                            </textarea>
+                                                            </div>
+                                                        </div>
+
+                                                    </div>
+
+                                                    <div class="form-group">
+                                                        <div class="col-xs-12">
+                                                            <label style="font-size: 18px;margin-top: 25px;">
+                                                                Apple Push Notification
+                                                            </label>
+                                                        </div>
+                                                        <div class="col-xs-12">
+                                                            <label>
+                                                                Team ID
+                                                            </label>
+                                                            <div>
+                                                                <input name="appTeamId"
+                                                                        type="text"  (keydown.enter)="false"
+                                                                        [(ngModel)]="appSettings.apnTeamId"  class="form-control"
+                                                                        placeholder="Team ID in Apple Developer Account"
+                                                                        #appTeamId="ngModel"
+                                                                          />
+                                                            </div>
+                                                        </div>
+                                                        <div class="col-xs-12">
+                                                            <label>
+                                                                Key ID
+                                                            </label>
+                                                            <div>
+                                                                <input name="apnKeyId"
+                                                                        type="text"  (keydown.enter)="false"
+                                                                        [(ngModel)]="appSettings.apnKeyId"  class="form-control"
+                                                                        placeholder="Key ID of Your Private Key in Apple Developer Account"
+                                                                        #apnKeyId="ngModel"
+                                                                          />
+                                                            </div>
+                                                        </div>
+                                                        <div class="col-xs-12">
+                                                            <label>
+                                                                Private Key                                                            
+                                                            </label>
+                                                            <div>
+                                                                <textarea name="apnPrivateKey"
+                                                                    (keydown.enter)="false"
+                                                                    [(ngModel)]="appSettings.apnPrivateKey"
+                                                                    type="textarea" class="form-control"
+                                                                    placeholder="Copy and paste your APN Private Key"
+                                                                    rows="3">{{appSettings.apnPrivateKey}}
+                                                                </textarea>
+                                                            </div>
+                                                        </div>
+                                                        <div class="col-xs-12">
+                                                            <label>
+                                                                APN Server
+                                                            </label>
+                                                            <div>
+                                                                <input name="apnsServer"
+                                                                        type="text"  (keydown.enter)="false"
+                                                                        [(ngModel)]="appSettings.apnsServer"  class="form-control"
+                                                                        placeholder="APN Server"
+                                                                        #apnsServer="ngModel"
+                                                                          />
+                                                            </div>
+                                                        </div>
+
+                                                    </div>
+
+                                                </div>
+
                                             </div>
 
                                             <div class="col-sm-12 col-md-12">

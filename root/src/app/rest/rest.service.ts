@@ -5,7 +5,7 @@ import {AppSettings, ServerSettings} from "../app.page/app.definitions";
 import 'rxjs/add/operator/map';
 import 'rxjs/add/operator/catch';
 import 'rxjs/add/operator/toPromise';
-import {HttpClient, HttpEvent, HttpHandler, HttpHeaders, HttpInterceptor, HttpRequest} from '@angular/common/http';
+import {HttpClient, HttpEvent, HttpHandler, HttpInterceptor, HttpRequest} from '@angular/common/http';
 import {Endpoint,PlaylistItem} from "../app.page/app.definitions";
 import { filter } from 'rxjs-compat/operator/filter';
 import {SidebarComponent} from "../sidebar/sidebar.component";
@@ -16,8 +16,9 @@ export class User {
 
     public newPassword: string;
     public fullName: string;
-    public userType: string;
-    public scope: string;
+    public scope:string //backwards comp
+    public userType:string //backwards comp
+    public appNameUserType: any; // Map to hold the key-value pairs of scope
     public firstName: string;
     public lastName: string;
 
@@ -80,6 +81,19 @@ export class LiveBroadcast {
     dashViewerLimit: number;
     currentPlayIndex: number;
     playlistLoopEnabled: boolean = true;
+    autoStartStopEnabled: boolean = false;
+    plannedStartDate: number = 0;
+    width: number;
+    height: number;
+    bitrate: number;
+    pendingPacketSize: number;
+    packetsLost: number;
+    encoderQueueSize: number;
+    rttMs: number;
+    jitterMs: number;
+    packetLostRatio: number;
+    dropPacketCountInIngestion: number;
+    dropFrameCountInEncoding: number;
 
     constructor() {
         this.playListItemList = [];
@@ -156,7 +170,7 @@ export class RestService {
         if (location.port == "4200")
         {
             //if it is angular development
-            HTTP_SERVER_ROOT = "//" + location.hostname + ":5080/";
+            HTTP_SERVER_ROOT = "http://" + location.hostname + ":5080/";
         }
         else if (location.protocol.startsWith("https")){
             HTTP_SERVER_ROOT = "https://" + location.hostname + ":" + location.port + "/";
@@ -201,6 +215,12 @@ export class RestService {
         return this.http.get(REST_SERVICE_ROOT + "/version");
     }
 
+    public getServerTime(): Observable<Object> {
+        return this.http.get(REST_SERVICE_ROOT + "/server-time");
+    }
+
+   
+
     public getDetectionList(appName:string, streamId:string, offset:number, size:Number): Observable<Object> {
         return this.http.get(REST_SERVICE_ROOT + "/request?_path=" + appName + '/rest/v2/broadcasts/'+streamId+'/detections/'+offset+"/"+size);
     }
@@ -209,25 +229,35 @@ export class RestService {
         return this.http.get(REST_SERVICE_ROOT + "/request?_path=" + appName + '/rest/v2/broadcasts/' + streamId + '/detections/count');
     }
 
-    public getAppLiveStreams(appName:string, offset:Number, size:Number, sortBy:string, orderBy:string, filterValue:string): Observable<Object> {
+    public getAppLiveStreamsWithType(appName:string, offset:Number, size:Number, sortBy:string, orderBy:string, filterValue:string, type:string): Observable<Object> {
         if(filterValue == null){
             return this.http.get(REST_SERVICE_ROOT + "/request?_path=" + appName + '/rest/v2/broadcasts/list/'+offset+"/"+size
-            +"&sort_by="+sortBy+"&order_by="+orderBy,{});
+            +"&sort_by="+sortBy+"&order_by="+orderBy+"&type_by="+type,{});
         }else{
             return this.http.get(REST_SERVICE_ROOT + "/request?_path=" + appName + '/rest/v2/broadcasts/list/'+offset+"/"+size
-                +"&sort_by="+sortBy+"&order_by="+orderBy+"&search="+filterValue,{});
+                +"&sort_by="+sortBy+"&order_by="+orderBy+"&search="+filterValue+"&type_by="+type,{});
         }
     }
+
+    public getAppLiveStreams(appName:string, offset:Number, size:Number, sortBy:string, orderBy:string, filterValue:string): Observable<Object> {
+       return this.getAppLiveStreamsWithType(appName, offset, size, sortBy, orderBy, filterValue, "");
+    }
+
     public getBroadcast(appName: string, id: string): Observable<Object> {
         return this.http.get(REST_SERVICE_ROOT + "/request?_path=" + appName + "/rest/v2/broadcasts/" + id);
+    }
+
+    public getNDIStreams(appName: string): Observable<Object> {
+        return this.http.get(REST_SERVICE_ROOT + "/request?_path=" + appName + "/rest/v2/broadcasts/ndi-streams");
     }
 
     public createLiveStream(appName: string, liveBroadcast: LiveBroadcast, REMOTE_REST_SERVICE_ROOT: string, socialNetworks:string): Observable<Object> {
         var autoStart = false;
         let REST_SERVICE_ADDRESS;
 
-        if (liveBroadcast.type == "ipCamera" || liveBroadcast.type == "streamSource") {
-            autoStart = true;
+        if (liveBroadcast.type == "ipCamera" || liveBroadcast.type == "streamSource" || liveBroadcast.type == "NDI") {
+            //if auto start/stop is enabled, dont auto start
+            autoStart = !liveBroadcast.autoStartStopEnabled;
         }
         if(REMOTE_REST_SERVICE_ROOT == null){
             REST_SERVICE_ADDRESS = REST_SERVICE_ROOT + "/request?_path=" + appName + "/rest/v2/broadcasts/create&autoStart="+autoStart+"&socialNetworks="+socialNetworks;
@@ -280,21 +310,15 @@ export class RestService {
 
     public deleteBroadcasts(appName: string, streamIds:string [], REMOTE_REST_SERVICE_ROOT:string): Observable<Object> {
         let REST_SERVICE_ADDRESS;
+        const ids = streamIds.map(streamId => encodeURIComponent(streamId)).join(",");
         if(REMOTE_REST_SERVICE_ROOT == null){
-            REST_SERVICE_ADDRESS = REST_SERVICE_ROOT + "/request?_path=" +  appName + '/rest/v2/broadcasts/bulk';
+            REST_SERVICE_ADDRESS = REST_SERVICE_ROOT + "/request?_path=" +  appName + '/rest/v2/broadcasts/&ids=' + ids;
         }
         else{
-            REST_SERVICE_ADDRESS = REMOTE_REST_SERVICE_ROOT + "/" + appName + '/rest/v2/broadcasts/bulk';
+            REST_SERVICE_ADDRESS = REMOTE_REST_SERVICE_ROOT + "/" + appName + '/rest/v2/broadcasts/?ids=' + ids;
         }
-
-        const options = {
-            headers: new HttpHeaders({
-              'Content-Type': 'application/json',
-            }),
-            body: streamIds,
-          };
         
-        return this.http.delete(REST_SERVICE_ADDRESS, options);
+        return this.http.delete(REST_SERVICE_ADDRESS, {});
     }
 
     public deleteVoDFile(appName: string, vodName:string,id:number, type:string) {
@@ -302,25 +326,20 @@ export class RestService {
     }
 
     public deleteVoDFiles(appName: string, vodIds:string[]): Observable<Object>  {
-        const options = {
-            headers: new HttpHeaders({
-              'Content-Type': 'application/json',
-            }),
-            body: vodIds,
-          };
-        return this.http.delete(REST_SERVICE_ROOT + "/request?_path=" +  appName + '/rest/v2/vods/bulk/', options);
+        const ids = vodIds.map(vodId => encodeURIComponent(vodId)).join(",");
+        return this.http.delete(REST_SERVICE_ROOT + "/request?_path=" +  appName + '/rest/v2/vods/&ids=' + ids, {});
     }
 
-    public deleteRTMPEndpointV2(appName: string, id:number, endpointServiceId:string) {
-        return this.http.delete(REST_SERVICE_ROOT + "/request?_path=" +  appName + '/rest/v2/broadcasts/'+id+ '/rtmp-endpoint&endpointServiceId='+endpointServiceId, {});
+    public deleteReStreamEndpointV2(appName: string, id:number, endpointServiceId:string) {
+        return this.http.delete(REST_SERVICE_ROOT + "/request?_path=" +  appName + '/rest/v2/broadcasts/'+id+ '/endpoint&endpointServiceId='+endpointServiceId, {});
     }
 
-    public deleteRTMPEndpointV1(appName: string, id:number, rtmpUrl:string) {
-        return this.http.delete(REST_SERVICE_ROOT + "/request?_path=" +  appName + '/rest/v2/broadcasts/'+id+ '/endpoint&rtmpUrl='+rtmpUrl, {});
+    public deleteReStreamEndpointV1(appName: string, id:number, reStreamUrl:string) {
+        return this.http.delete(REST_SERVICE_ROOT + "/request?_path=" +  appName + '/rest/v2/broadcasts/'+id+ '/endpoint&endpointUrl='+reStreamUrl, {});
     }
 
-    public addRTMPEndpoint(appName: string,id:number, endpoint:Endpoint) {
-        return this.http.post(REST_SERVICE_ROOT + "/request?_path=" +  appName + '/rest/v2/broadcasts/'+id+ '/rtmp-endpoint',
+    public addReStreamEndpoint(appName: string,id:number, endpoint:Endpoint) {
+        return this.http.post(REST_SERVICE_ROOT + "/request?_path=" +  appName + '/rest/v2/broadcasts/'+id+ '/endpoint',
             endpoint);
     }
 
@@ -367,6 +386,10 @@ export class RestService {
         return this.http.post(REST_SERVICE_ROOT + "/users/authenticate", user);
     }
 
+    public logout(): Observable<Object> {
+        return this.http.delete(REST_SERVICE_ROOT + "/users/logout");
+    }
+
     public changePassword(user: User): Observable<Object> {
         return this.http.post(REST_SERVICE_ROOT + "/users/password", user);
     }
@@ -400,6 +423,18 @@ export class RestService {
         return this.http.get(url, options);
     }
 
+    public callGet(appName: string, apiEndpoint: string): Observable<Object> {
+        return this.http.get(REST_SERVICE_ROOT + "/request?_path=" + appName + "/" + apiEndpoint);
+    }
+
+    public callPost(appName: string, apiEndpoint: string, data: any): Observable<Object> {
+        return this.http.post(REST_SERVICE_ROOT + "/request?_path=" + appName + "/" + apiEndpoint, data ? data : {});
+    }
+
+    public getDurationInMilliseconds(appName: string, url:string): Observable<Object>{
+        return this.http.get(REST_SERVICE_ROOT + "/request?_path="+ appName + "/rest/v2/broadcasts/duration?url="+url);
+    }
+
     public getSocialEndpoints(appName: string): Observable<Object> {
         return this.http.get(REST_SERVICE_ROOT + "/request?_path=" + appName + "/rest/v2/broadcasts/social-endpoints/0/20");
     }
@@ -419,6 +454,20 @@ export class RestService {
     public getServerSettings(): Observable<Object> {
         return this.http.get(REST_SERVICE_ROOT + "/server-settings/" );
     }
+
+    public getInstalledPlugins(): Observable<Object> {
+        return this.http.get(REST_SERVICE_ROOT + '/plugins');
+    }
+
+    public installPluginFromUrl(pluginId: string, downloadUrl: string): Observable<Object> {
+        return this.http.post(REST_SERVICE_ROOT + '/plugins/install-from-url',
+            { id: pluginId, downloadUrl: downloadUrl });
+    }
+
+    public uninstallPlugin(pluginId: string): Observable<Object> {
+        return this.http.delete(REST_SERVICE_ROOT + '/plugins/' + pluginId);
+    }
+
     public getSslSettings(): Observable<Object>{
         return this.http.get(REST_SERVICE_ROOT + "/ssl-settings/" );
     }
@@ -666,6 +715,7 @@ export class RestService {
             url.startsWith("rtmp://") ||
             url.startsWith("rtmps://") ||
             url.startsWith("rtsp://") ||
+            url.startsWith("rtsps://") ||
             url.startsWith("udp://") ||
             url.startsWith("srt://")){
             streamUrlControl=true;
