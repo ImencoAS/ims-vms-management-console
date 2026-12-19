@@ -35,6 +35,22 @@ body {
     background-color: transparent !important;
 }
 
+/* While the player is on HLS instead of WebRTC, so a few seconds behind live */
+#playTypeBadge {
+    display: none;
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: 3;
+    padding: 1px 6px;
+    border-radius: 3px;
+    background-color: rgba(0, 0, 0, 0.6);
+    color: #fff;
+    font: 600 11px/16px sans-serif;
+    letter-spacing: 0.05em;
+    pointer-events: none;
+}
+
 #videoPausedOverlay {
     display: none;
     position: absolute;

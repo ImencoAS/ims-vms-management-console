@@ -16,12 +16,17 @@
 
 		Insight pauses and resumes a stream with
 		iframe.contentWindow.postMessage({ msg: "pause" | "play", streamID }, "*").
+
+		When the player has fallen back from WebRTC to HLS, the tile shows "HLS" and the page
+		reloads now and then to get back to WebRTC.
 	-->
 	<div id="video_info"></div>
 
 	<div id="video_container">
 		<video id="video-player" class="video-js vjs-default-skin" playsinline></video>
 	</div>
+
+	<div id="playTypeBadge"></div>
 
 	<div id="videoPausedOverlay">
 		<img id="pauseIcon" src="images/icons/pause.svg" alt="Paused" />
@@ -59,6 +64,43 @@
 		document.addEventListener("play", (event) => {
 			if (paused && event.target.tagName === "VIDEO") event.target.pause();
 		}, true);
+
+		// The player falls back to HLS when WebRTC fails (for one, while the media server restarts),
+		// but never tries WebRTC again by itself: the tile would stay on HLS, seconds behind, until
+		// it's reloaded. So show it, and reload the page to try WebRTC again: after 30 s on HLS, then
+		// after twice as long each time it falls back again, up to every 10 minutes.
+		const badge = document.getElementById("playTypeBadge");
+		const firstChoice = (params.get("playOrder") || "webrtc,hls").split(",")[0];
+		const retryKey = "imsPlayerRetries:" + streamId;
+		const storage = {
+			get: () => { try { return Number(sessionStorage.getItem(retryKey)) || 0; } catch { return 0; } },
+			set: (n) => { try { sessionStorage.setItem(retryKey, String(n)); } catch {} },
+		};
+		let fallbackSince = null;
+		let firstChoiceSince = null;
+
+		setInterval(() => {
+			const type = window.webPlayer?.currentPlayType;
+			const now = Date.now();
+			const fallback = !!type && type !== firstChoice;
+			badge.textContent = fallback ? type.toUpperCase() : "";
+			badge.style.display = fallback ? "block" : "none";
+
+			if (!fallback || paused) fallbackSince = null;
+			else if (fallbackSince === null) fallbackSince = now;
+			else {
+				const retries = storage.get();
+				if (now - fallbackSince >= Math.min(30_000 * 2 ** retries, 600_000)) {
+					storage.set(retries + 1);
+					location.reload();
+				}
+			}
+
+			// A minute on the first choice: the next fallback starts from 30 s again
+			if (type !== firstChoice) firstChoiceSince = null;
+			else if (firstChoiceSince === null) firstChoiceSince = now;
+			else if (now - firstChoiceSince >= 60_000) storage.set(0);
+		}, 1000);
 	</script>
 </body>
 

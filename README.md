@@ -112,7 +112,9 @@ What the image does beyond stock AMS (`docker/`):
   (`js/embedded-player.js`) with Imenco's look (`css/imenco-player.css`: no controls, video fills the frame)
   and pauses/resumes on `postMessage({msg: "pause" | "play", streamID})`. Only override files the AMS
   release doesn't ship; copying player JavaScript from one AMS release onto another breaks playback.
-  Community edition only plays HLS, so ask for `playOrder=webrtc,hls` to have it fall back.
+  Community edition only plays HLS, so ask for `playOrder=webrtc,hls` to have it fall back. The player
+  never goes back to WebRTC by itself, so while it's on HLS the tile shows "HLS" and the page reloads to try
+  WebRTC again (after 30 s, then less and less often, up to every 10 minutes).
 - `play.html` and the player's `js/` and `css/` are sent with `Cache-Control: max-age=0`, so browsers and
   Insight load the new player after an update instead of a cached old one.
 
