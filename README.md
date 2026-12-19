@@ -62,6 +62,25 @@ To check the console builds the way the image builds it (Docker, no Node needed)
   make console
 ```
 
+### Where the console comes from
+
+`root/` is Ant Media's own management console
+([ant-media/Ant-Media-Management-Console](https://github.com/ant-media/Ant-Media-Management-Console)) at the
+tag of the AMS release in `ams.env` (now `ams-v3.2.0`), with Imenco's branding on top: name and logo, dark
+theme, "Recordings" for VoD, and no Logs, Support or consultancy links in the menu. Keep the branding in its
+own commit and don't change console logic here, so the console always matches the REST API of the AMS
+release it ships with.
+
+When moving to another AMS release, move the console with it:
+
+```sh
+git -C ../Ant-Media-Management-Console fetch --tags
+git rm -rq root && mkdir root
+git -C ../Ant-Media-Management-Console archive ams-v<version> | tar -x -C root && rm -rf root/.github
+git add root && git commit -m "Use Ant Media's <version> management console as the base of the IMS console"
+git cherry-pick <the branding commit>   # resolve conflicts by keeping their logic and our text/images
+```
+
 ## The media server image
 
 This repo builds `imenco/antmediaserver`, the media server of IMS: Ant Media Server Enterprise with this

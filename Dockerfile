@@ -11,7 +11,7 @@ WORKDIR /src
 COPY root/package.json root/package-lock.json root/patch.js ./
 RUN npm ci
 COPY root/ ./
-RUN npx ng build --output-path /out/root
+RUN npx ng build --prod --output-path /out/root
 
 # --- Ant Media Server ---------------------------------------------------------------
 FROM ubuntu:${UBUNTU_VERSION}
