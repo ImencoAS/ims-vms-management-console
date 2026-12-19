@@ -37,11 +37,14 @@ ln -s "$DATA/server.db" "$AMS/server.db"
 # - only streams barge-api registered are accepted
 # - the REST API is reachable from barge-api, which isn't on AMS's IP allowlist
 # - IP camera streams start with the server (only read when the app starts)
+# - cameras are pulled over TCP: over UDP a lost packet ruins a keyframe and the video can
+#   stall for good while audio keeps playing
 # The keys without "settings." work in 2.7 and 3.x; the stream fetcher one was renamed in 3.x.
 set_property "$APP_PROPERTIES" acceptOnlyStreamsInDataStore true
 set_property "$APP_PROPERTIES" ipFilterEnabled false
 set_property "$APP_PROPERTIES" streamFetcherAutoStart true
 set_property "$APP_PROPERTIES" startStreamFetcherAutomatically true
+set_property "$APP_PROPERTIES" rtspPullTransportType tcp
 
 # Browsers and Insight cache pages AMS sends without Cache-Control, so after an update they
 # kept running the old player. Make them check play.html and the player's js/css for a new
