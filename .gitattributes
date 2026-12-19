@@ -1,0 +1,4 @@
+*.sh text eol=lf
+Dockerfile text eol=lf
+Makefile text eol=lf
+ams.env text eol=lf

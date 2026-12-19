@@ -1,0 +1,51 @@
+/* Imenco look on top of Ant Media's player.css: no controls, the video fills the frame,
+   transparent behind it, and clicks go to Insight instead of pausing the video. */
+
+body {
+    background-color: transparent !important;
+    margin: 0;
+}
+
+#video_info,
+#networkWarning,
+#play_button,
+.vjs-control-bar,
+.vjs-big-play-button,
+.vjs-loading-spinner,
+.vjs-error-display,
+.vjs-text-track-display,
+.vjs-poster {
+    display: none !important;
+}
+
+#video_container,
+#video_container * {
+    pointer-events: none;
+}
+
+#video_container video,
+#video_container .video-js,
+#video_container .vjs-tech {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: fill;
+    background-color: transparent !important;
+}
+
+#videoPausedOverlay {
+    display: none;
+    position: absolute;
+    inset: 0;
+    z-index: 2;
+}
+
+#videoPausedOverlay img {
+    width: 15%;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+}

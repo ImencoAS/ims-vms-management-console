@@ -1,7 +1,7 @@
 export class Endpoint {
     type: string;
     endpointServiceId: string;
-    rtmpUrl: string;
+    endpointUrl: string;
 }
 export declare interface UserInf {
 
@@ -165,9 +165,12 @@ export declare interface WebRTCClientStat {
     audioThreadCheckInterval: number;
 }
 
-export declare interface PlaylistItem {
+export class PlaylistItem {
         streamUrl: string;
         type: string;
+        seekTimeInMs: number;
+        durationInMs: number;
+        name:string;
 }
 
 export class ServerSettings {
@@ -219,6 +222,7 @@ export class AppSettings {
                 public remoteAllowedCIDR: string,
                 public h264Enabled: boolean,
                 public vp8Enabled: boolean,
+                public av1Enabled: boolean,
                 public dataChannelEnabled: boolean,
                 public dataChannelPlayerDistribution: string,
                 public listenerHookURL: string,
@@ -245,7 +249,13 @@ export class AppSettings {
                 public lLHLSEnabled: boolean,
                 public deleteDASHFilesOnEnded: boolean,
                 public timeTokenSecretForPlay: string,
-                public timeTokenSecretForPublish: string
+                public timeTokenSecretForPublish: string,
+                public firebaseAccountKeyJSON: string,
+                public apnTeamId: string,
+                public apnKeyId: string,
+                public apnPrivateKey: string,
+                public apnsServer: string,
+                public subFolder: string,
 
     ) {}
 }

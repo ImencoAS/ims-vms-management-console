@@ -1,15 +1,8 @@
 <nav class="navbar navbar-transparent navbar-absolute">
     <div class="container">
         <div class="navbar-header">
-            <!-- <button type="button" class="navbar-toggle" data-toggle="collapse" data-target="#navigation-example-2" (click)="sidebarToggle()">
-                <span class="sr-only">Toggle navigation</span>
-                <span class="icon-bar"></span>
-                <span class="icon-bar"></span>
-                <span class="icon-bar"></span>
-            </button> -->
             <img class="navbar-brand" src="../../../assets/img/imencoLogo.png"/>
             <a class="navbar-brand" i18n="@@loginPageHeader" routerLinkActive = "active" [routerLink]="['/dashboard/overview']">IMS VMS Manager</a>
-
         </div>
         <!--
         <div class="collapse navbar-collapse">
@@ -34,6 +27,10 @@
             <div class="container">
                 <div class="row">
                     <div class="col-md-4 col-sm-6 col-md-offset-4 col-sm-offset-3" *ngIf="!firstLogin">
+                        <div class="panel-switch" *ngIf="rebornSwitcher">
+                            <span class="panel-switch-opt panel-switch-on">Classic</span>
+                            <a class="panel-switch-opt panel-switch-new" href="/reborn-panel/">New UI <span class="panel-switch-tag">BETA</span></a>
+                        </div>
                         <form (ngSubmit)="loginUser()">
                             <div class="card" data-background="color" data-color="blue">
                                 <div class="card-header">
@@ -64,7 +61,7 @@
                                         </div>
                                 </div>
                                 <div class="card-footer text-center">
-                                    <button type="submit"  i18n="@@loginFormSubmit" class="btn btn-fill btn-danger  ">Let's go</button>
+                                    <button type="submit"  i18n="@@loginFormSubmit" class="btn btn-fill btn-danger ">Let's go</button>
                                     <!--
                                     <div class="forgot">
                                         <a href="#pablo" i18n="@@loginFormForgotPassword">Forgot your password?</a>
@@ -153,9 +150,6 @@
 
         <footer class="footer footer-transparent">
             <div class="container">
-                <div class="copyright">
-                    <!-- &copy; {{test | date: 'yyyy'}}  <i class="fa fa-heart heart"></i> by <a href="http://imenco.no">Imenco</a> -->
-                </div>
             </div>
         </footer>
     </div>

@@ -12,9 +12,10 @@ import {
     ViewChild
 } from '@angular/core';
 import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
+
 import { ActivatedRoute, Router } from '@angular/router';
-import { HTTP_SERVER_ROOT, LiveBroadcast, RestService , show403Error} from '../rest/rest.service';
-import { AuthService } from '../rest/auth.service';
+import { HTTP_SERVER_ROOT, LiveBroadcast, RestService , show403Error, REST_SERVICE_ROOT} from '../rest/rest.service';
+import { APP_NAME_USER_TYPE, AuthService } from '../rest/auth.service';
 import { ClipboardService } from 'ngx-clipboard';
 import { Locale } from "../locale/locale";
 import { MatDialog } from '@angular/material/dialog';
@@ -40,7 +41,7 @@ import { UploadVodDialogComponent } from './dialog/upload-vod-dialog';
 import { BroadcastEditComponent } from './dialog/broadcast.edit.dialog.component';
 import { SocialMediaStatsComponent } from './dialog/social.media.stats.component';
 import { WebRTCClientStatsComponent } from './dialog/webrtcstats/webrtc.client.stats.component';
-import { RtmpEndpointEditDialogComponent } from './dialog/rtmp.endpoint.edit.dialog.component';
+import { ReStreamEndpointEditDialogComponent } from './dialog/restream.endpoint.edit.dialog.component';
 import { PlaylistEditComponent } from './dialog/playlist.edit.dialog.component';
 import { Observable } from "rxjs";
 import "rxjs/add/observable/of";
@@ -51,6 +52,9 @@ import {
     ClusterNodeInfo
 } from '../cluster/cluster.definitions';
 import { LOCAL_STORAGE_SCOPE_KEY } from 'app/rest/auth.service';
+import { WebPlayer } from '@antmedia/web_player';
+import { isIP } from 'net';
+
 
 declare var $: any;
 declare var Chartist: any;
@@ -60,6 +64,8 @@ declare var classie: any;
 
 const ERROR_SOCIAL_ENDPOINT_UNDEFINED_CLIENT_ID = -1;
 const ERROR_SOCIAL_ENDPOINT_UNDEFINED_ENDPOINT = -2;
+
+export const INFINITE_JWT_EXPIRE_DATE = 9516239022
 
 declare function require(name: string);
 
@@ -137,11 +143,13 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
     public checkAuthStatusTimerId: any;
     public newLiveStreamActive: boolean;
     public newIPCameraActive: boolean;
+    public newNDIStreamActive: boolean;
     public newStreamSourceActive: boolean;
     public newPlaylistActive: boolean;
     public liveBroadcast: LiveBroadcast;
     public newLiveStreamCreating = false;
     public newIPCameraAdding = false;
+    public newNDIStreamAdding = false;
     public newStreamSourceAdding = false;
     public newStreamSourceWarn = false;
     public newPlaylistAdding = false;
@@ -158,6 +166,11 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
 
     public camera: Camera;
     public onvifURLs: String[];
+    public ndiSourceNames: string[] = [];
+    public ndiSourcesLoading = false;
+    public customNDISourceOption = "__custom_ndi_source__";
+    public customNDISourceName = "";
+    public customNDIStreamName = "";
     public newOnvifURLs: String[];
     public broadcastList: CameraInfoTable;
     public noCamWarning = false;
@@ -200,7 +213,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
         new HLSListType('Event', 'event'),
     ];
 
-    public displayedColumnsStreams = ['select', 'name', 'status', 'viewerCount', 'actions'];
+    public displayedColumnsStreams = ['select', 'name', 'status', 'viewerCount', 'extradata', 'actions'];
     public displayedColumnsVod = ['select', 'name', 'type', 'date', 'actions'];
     public displayedColumnsUserVod = ['name', 'date', 'actions'];
 
@@ -210,6 +223,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
     public selectionVods = new SelectionModel<string>(true, []);
     public selectionStreams = new SelectionModel<string>(true, []);
 
+    public selectionPlaylistVoDs = new SelectionModel<string>(true, []);
 
     public streamsPageSize = 10;
     public vodPageSize = 10;
@@ -254,6 +268,26 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
 
     @ViewChild(MatSort) sort: MatSort;
 
+    timeFormatValidity: { [index: number]: boolean } = {};
+
+
+    public directUrlAdding = false;
+    public vodAdding = false;
+    public playListItemAdding = new PlaylistItem();
+
+    public playlistItemAddingActive = false;
+
+    public filterValuePlaylistVoD: string;
+
+    public vodTableDataForPlaylist: VodInfoTable;
+
+    public dataSourcePlaylistVod: MatTableDataSource<VodInfo>;
+
+    scheduleToStart = false;
+
+
+
+
     constructor(private route: ActivatedRoute,
         private restService: RestService,
         private clusterRestService: ClusterRestService,
@@ -268,11 +302,14 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
         private authService: AuthService,
 
 
+
     ) {
         this.dataSource = new MatTableDataSource<BroadcastInfo>();
         this.dataSourceVod = new MatTableDataSource<VodInfo>();
         this.dataSourceNode = new MatTableDataSource<ClusterNodeInfo>();
+        this.dataSourcePlaylistVod = new MatTableDataSource<VodInfo>();
         this.videoServiceEndpoints = [];
+        this.filterValuePlaylistVoD = "";
     }
 
     setPageSizeOptions(setPageSizeOptionsInput: string) {
@@ -308,6 +345,10 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
             dataRows: [],
         };
 
+        this.vodTableDataForPlaylist = {
+            dataRows: []
+        };
+
 
 
         this.liveBroadcast = new LiveBroadcast();
@@ -337,7 +378,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
         }, 8000);
     }
 
-    getAllStreamData(){
+    getAllStreamData() {
         if (this.authService.isAuthenticated) {
             if (typeof this.appName != "undefined") {
                 this.getAppLiveStreams(this.streamListOffset, this.pageSize);
@@ -354,7 +395,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
         //this timer gets the related information according to active application
         //so that it checks appname whether it is undefined
         this.timerId = window.setInterval(() => {
-           this.getAllStreamData()
+            this.getAllStreamData()
 
         }, 5000);
     }
@@ -407,6 +448,8 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
     ngAfterViewInit() {
         this.cdr.detectChanges();
 
+
+
     }
 
     getInitParams() {
@@ -415,28 +458,30 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
             //this method is called whenever app changes
 
             this.appName = params['appname']; // (+) converts string 'id' to a number
-            let scope = localStorage.getItem(LOCAL_STORAGE_SCOPE_KEY);
+            var appNameUserTypeJsonStr = localStorage.getItem(APP_NAME_USER_TYPE)
+            if(appNameUserTypeJsonStr == null || appNameUserTypeJsonStr == ""){ // shouldnt come
+                this.router.navigateByUrl("/");
+                return;
+            }
+            var appNameUserTypeJson = JSON.parse(appNameUserTypeJsonStr)
+            //let scope = localStorage.getItem(LOCAL_STORAGE_SCOPE_KEY);
             if (typeof this.appName == "undefined") {
 
-                if (scope == "system") {
+                if ("system" in appNameUserTypeJson) {
                     this.restService.getApplications().subscribe(data => {
 
                         //second element is the Applications. It is not safe to make static binding.
 
                         for (var i in data['applications']) {
-                            //console.log(data['applications'][i]);
                             this.router.navigateByUrl("/applications/" + data['applications'][i]);
                             break;
                         }
                     }, error => { show403Error(error); });
                 }
                 else {
-                    if (scope == null) {
-                        this.router.navigateByUrl("/");
-                    }
-                    else {
-                        this.router.navigateByUrl("/applications/" + scope);
-                    }
+                  
+                    this.router.navigateByUrl("/applications/" + Object.keys(appNameUserTypeJson)[0]);
+                    
                 }
                 return;
             }
@@ -451,7 +496,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
                 this.isEnterpriseEdition = data["success"];
             }, error => { show403Error(error); });
 
-            if (scope == "system") {
+            if ("system" in appNameUserTypeJson) {
                 this.restService.isInClusterMode().subscribe(data => {
                     this.isClusterMode = data["success"];
                     if (this.isClusterMode) {
@@ -472,7 +517,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
                 }, error => { show403Error(error); });
             }
 
-          
+
         });
 
     }
@@ -521,6 +566,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
                 dashViewerLimit: this.selectedBroadcast.dashViewerLimit,
                 endpointList: selected.endPointList,
                 videoServiceEndpoints: this.videoServiceEndpoints,
+                autoStartStopEnabled: this.selectedBroadcast.autoStartStopEnabled,
             }
         });
 
@@ -566,6 +612,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
                 streamUrl: this.selectedBroadcast.streamUrl,
                 endpointList: selected.endPointList,
                 videoServiceEndpoints: this.videoServiceEndpoints,
+                autoStartStopEnabled: this.selectedBroadcast.autoStartStopEnabled,
             }
         });
 
@@ -630,6 +677,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
                     dashViewerLimit: this.liveStreamEditing.dashViewerLimit,
                     endpointList: stream.endPointList,
                     videoServiceEndpoints: this.videoServiceEndpoints,
+                    autoStartStopEnabled: this.selectedBroadcast.autoStartStopEnabled,
                     // ************** TODO: open it *************************
                     //socialMediaAuthStatus:this.socialMediaAuthStatus
                 }
@@ -646,10 +694,11 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
     openPlaylistEditDialog(stream: BroadcastInfo): void {
 
         let dialogRef = this.dialog.open(PlaylistEditComponent, {
-            width: '640px',
+            width: '720px',
             data: {
                 streamId: stream.streamId,
                 appName: this.appName,
+                appSettings: this.appSettings
             }
         });
 
@@ -666,7 +715,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
         offset = offset * size;
 
         this.restService.getAppLiveStreams(this.appName, offset, size, this.broadcastSortBy, this.broadcastOrderBy, this.filterValue).subscribe(data => {
-
+            console.log(data)
             this.broadcastTableData.dataRows = [];
 
             for (var i in data) {
@@ -677,7 +726,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
                 }
                 this.broadcastTableData.dataRows.push(data[i]);
 
-                this.broadcastTableData.dataRows[i].iframeSource = HTTP_SERVER_ROOT + this.appName + "/play.html?name=" + this.broadcastTableData.dataRows[i].streamId + "&autoplay=true";
+                this.broadcastTableData.dataRows[i].iframeSource = HTTP_SERVER_ROOT + this.appName + "/play.html?id=" + this.broadcastTableData.dataRows[i].streamId + "&autoplay=true";
 
             }
 
@@ -718,10 +767,10 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
         console.log("vodOrderBy->" + this.vodOrderBy);
     }
 
-    getBroadcastByStreamId(streamId):BroadcastInfo{
-        for(var i=0;i<this.dataSource.data.length;i++){
+    getBroadcastByStreamId(streamId): BroadcastInfo {
+        for (var i = 0; i < this.dataSource.data.length; i++) {
             var broadcast = this.dataSource.data[i]
-            if(broadcast.streamId == streamId){
+            if (broadcast.streamId == streamId) {
                 return broadcast
             }
         }
@@ -825,15 +874,28 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
         return '<iframe id="' + streamId + '" frameborder="0" allowfullscreen="true" class = "frame" seamless="seamless" style="display:block; width:100%; height:480px"  ></iframe>';
     }
 
-    playLive(streamId: string): void {
+    playLive(streamId: string, type: string, subtracks: string[]): void {
+
+        let hasSubTracks = subtracks != null && subtracks.length > 0;
         if (this.appSettings.playTokenControlEnabled) {
-            this.openPlayerWithOneTimeToken(streamId, streamId, "640px", streamId);
+            this.openPlayerWithOneTimeToken(streamId, streamId, "640px", streamId, type, hasSubTracks);
         }
-        if (this.appSettings.playJwtControlEnabled) {
-            this.openPlayerWithJWTToken(streamId, streamId, "640px", streamId);
+        else if (this.appSettings.playJwtControlEnabled) {
+            this.openPlayerWithJWTToken(streamId, streamId, "640px", streamId, type, hasSubTracks);
+        }
+        else if (this.appSettings.enableTimeTokenForPlay) {
+            swal({
+                title: "TOTP Playback ",
+                text: "TOTP Playback is not currently supported through web panel",
+                type: 'error',
+                confirmButtonColor: '#3085d6',
+                confirmButtonText: 'OK'
+            }).then(() => {
+            }).catch(function () {
+            });
         }
         else {
-            this.openPlayer(this.getIFrameEmbedCode(streamId), streamId, streamId, "640px", null, null, null);
+            this.openPlayer(this.getIFrameEmbedCode(streamId), streamId, streamId, "640px", null, null, null, type, hasSubTracks);
         }
     }
 
@@ -847,22 +909,124 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
      * @param vodName 
      * @param playOrder 
      */
-    openPlayer(htmlCode: string, objectId: string, streamId: string, width: string, tokenId: string, vodName:string, playOrder:string): void {
+    openPlayer(htmlCode: string, objectId: string, streamId: string, width: string, tokenId: string, vodName: string, playOrder: string[], type: string, hasSubTracks: boolean): void {
+
+        if (!hasSubTracks) {
+            htmlCode = '<div id="video_container" style="height:360px;overflow:hidden">'
+            + '</div>'
+            + '<div id="place_holder" style="height:360px;overflow:hidden;display:flex;align-items: center;justify-content: center;">The streaming will begin shortly...</div>'
+
+            const broadcast = this.getBroadcastByStreamId(streamId);
+            const typePlayList = broadcast != null && broadcast.type === "playlist";
+
+            var playOrderLocal = ["webrtc", "hls", "dash"];
+
+            if (!this.isEnterpriseEdition) {
+                //if it's not enterprise edition, only hls is supported
+                playOrderLocal = ["hls"];
+            }
+
+            if (typePlayList) {
+                playOrderLocal = ["hls"];
+            }
+            else if (playOrder) {
+                playOrderLocal = playOrder;
+            }
+        }
+
+
+       
+
+
+        var embeddedPlayer;
         swal({
             html: htmlCode,
             showConfirmButton: false,
             width: width,
-            padding: "10px",
+            padding: "0px",
             animation: false,
             showCloseButton: true,
             onOpen: () => {
+
+                // Prepend subfolder to streamId if configured (and not VOD - dose not contain dot)
+                var streamIdForPlayer = streamId;
+                if (this.appSettings && this.appSettings.subFolder && this.appSettings.subFolder.trim() !== '' && !streamId.includes(".")) {
+                    streamIdForPlayer = this.appSettings.subFolder + '/' + streamId;
+                }
+
                 //the error in this callback does not show up in browser console.
-                var iframe = $('#' + objectId);
-                iframe.prop('src', this.getIFrameSrc(streamId, "true", tokenId, vodName, playOrder));
+                if (hasSubTracks) {
+                    //play with multirack player
+                    var iframe = $('#' + objectId);
+
+                    iframe.prop('src', HTTP_SERVER_ROOT  + 'multitrack-play.html?id=' + streamIdForPlayer + '&app='+this.appName+'&token='+tokenId);
+                     //multitrack-play.html is deployed in the solution in the enterprise edition CI pipeline
+                     //Even if it's not a good solution, it helps us play the multitrack streams.  
+
+                }
+                else {
+                    //play with web player
+                    var httpBaseUrlForStream = HTTP_SERVER_ROOT + this.appName;
+
+                    if (httpBaseUrlForStream.startsWith("//")) {
+                        httpBaseUrlForStream = location.protocol + httpBaseUrlForStream;
+                    }
+
+                    embeddedPlayer = new WebPlayer({
+                        streamId: streamIdForPlayer,
+                        httpBaseURL: httpBaseUrlForStream,
+                        token: tokenId,
+                        playOrder: playOrderLocal,
+                        restAPIPromise: (endpoint, requestOptions) => {
+
+                            if (requestOptions.method === "GET") {
+                                var promise = new Promise((resolve, reject) => {
+                                    endpoint = endpoint.replace("?", "&");
+                                    this.restService.callGet(this.appName, endpoint).subscribe(data => {
+                                        resolve(data);
+
+                                    }, error => {
+                                        reject(error);
+                                    });
+                                });
+                                return promise;
+                            }
+                            else if (requestOptions.method === "POST") {
+                                endpoint = endpoint.replace("?", "&");
+
+                                var promise = new Promise((resolve, reject) => {
+                                    return this.restService.callPost(this.appName, endpoint, requestOptions.body).subscribe(data => {
+                                        resolve(data);
+                                    }, error => {
+                                        reject(error);
+                                    });
+
+                                });
+                                return promise;
+                            }
+                        },
+                        isIPCamera: type == "ipCamera",
+                        videoHTMLContent: '<video id="video-player" class="video-js vjs-default-skin vjs-big-play-centered" controls playsinline style="width:100%;height:100%"></video>',
+                    },
+                        document.getElementById("video_container"),
+                        document.getElementById("place_holder"));
+
+                    embeddedPlayer.initialize().then(() => {
+                        embeddedPlayer.play();
+                    }).catch((error) => {
+                        console.error("Error while initializing embedded player: " + error);
+                    });
+
+                }
             },
             onClose: function () {
-                var ifr = document.getElementById(objectId);
-                ifr.parentNode.removeChild(ifr);
+                if (hasSubTracks) {
+                    var ifr = document.getElementById(objectId);
+                    ifr.parentNode.removeChild(ifr);
+                }
+                if (embeddedPlayer) {
+                    embeddedPlayer.destroy();
+                }
             }
         })
             .then(function () { }, function () { })
@@ -894,7 +1058,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
             for (var i in this.broadcastGridTableData.dataRows) {
                 id = this.broadcastGridTableData.dataRows[i]['streamId'];
                 var $iframe = $('#' + id);
-                $iframe.prop('src', this.getIFrameSrc(id, "true", null,null,null));
+                $iframe.prop('src', this.getIFrameSrc(id, "true", null, null, null));
             }
 
         }, 1500);
@@ -902,7 +1066,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
 
     downloadFile(vodName: string, type: string, vodId: string, streamId: string, filePath: string): void {
 
-        var srcFile = HTTP_SERVER_ROOT + this.appName + "/" + filePath;;
+        var srcFile = HTTP_SERVER_ROOT + this.appName + "/" + filePath;
         var vodUrlName = vodName;
 
         const link = document.createElement("a");
@@ -911,6 +1075,28 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
         link.href = srcFile;
         link.target = '_blank';
         link.click();
+    }
+
+    getVoDUrl(filePath: string) {
+        return HTTP_SERVER_ROOT + this.appName + "/" + filePath;
+    }
+
+    copyVoDUrl(filePath: string) {
+        var srcFile = HTTP_SERVER_ROOT + this.appName + "/" + filePath;
+
+        this.clipBoardService.copyFromContent(srcFile);
+        $.notify({
+            message: "File URL copied to clipboard"
+        }, {
+            type: "success",
+            delay: 400,
+            timer: 500,
+            placement: {
+                from: 'top',
+                align: 'right'
+            }
+        });
+
     }
 
 
@@ -925,7 +1111,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
             if (filePath.lastIndexOf(".") == -1) {
                 filePath += "/" + vodName;
             }
-            this.openPlayer(this.getIFrameEmbedCode(vodId), vodId, filePath, "640px", null, vodName, "vod");
+            this.openPlayer(this.getIFrameEmbedCode(vodId), vodId, filePath, "640px", null, vodName, ["vod"], null, null);
         }
     }
 
@@ -943,11 +1129,22 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
             tokenParam = name.substring(0, extensionIndex);
         }
 
-        if (tokenParam != null && this.appSettings.playTokenControlEnabled) {
-            this.openPlayerWithOneTimeToken(vodId, filePath, "640px", tokenParam);
+        if (this.appSettings.enableTimeTokenForPlay) {
+            swal({
+                title: "TOTP Playback ",
+                text: "TOTP Playback is not currently supported through web panel",
+                type: 'error',
+                confirmButtonColor: '#3085d6',
+                confirmButtonText: 'OK'
+            }).then(() => {
+            }).catch(function () {
+            });
+        }
+        else if (tokenParam != null && this.appSettings.playTokenControlEnabled) {
+            this.openPlayerWithOneTimeToken(vodId, filePath, "640px", tokenParam, null, null);
         }
         else if (tokenParam != null && this.appSettings.playJwtControlEnabled) {
-            this.openPlayerWithJWTToken(vodId, filePath, "640px", tokenParam);
+            this.openPlayerWithJWTToken(vodId, filePath, "640px", tokenParam, null, null);
         }
         else {
             swal({
@@ -964,23 +1161,23 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
     }
 
 
-    openPlayerWithOneTimeToken(id: string, path: string, width: string, tokenParam: string) {
+    openPlayerWithOneTimeToken(id: string, path: string, width: string, tokenParam: string, type: string, hasSubTracks: boolean) {
         let currentUnixTime: number = Math.floor(Date.now() / 1000)
         let expireDate: number = currentUnixTime + 100;
 
         this.restService.getOneTimeToken(this.appName, tokenParam, expireDate).subscribe(data => {
             this.token = <Token>data;
-            this.openPlayer(this.getIFrameEmbedCode(id), id, path, "640px", this.token.tokenId, null, null)
+            this.openPlayer(this.getIFrameEmbedCode(id), id, path, "640px", this.token.tokenId, null, null, type, hasSubTracks)
         }, error => { show403Error(error); });
     }
 
-    openPlayerWithJWTToken(id: string, path: string, width: string, tokenParam: string) {
+    openPlayerWithJWTToken(id: string, path: string, width: string, tokenParam: string, type: string, hasSubTracks: boolean) {
         let currentUnixTime: number = Math.floor(Date.now() / 1000)
         let expireDate: number = currentUnixTime + 100;
 
         this.restService.getJWTToken(this.appName, tokenParam, expireDate).subscribe(data => {
             this.token = <Token>data;
-            this.openPlayer(this.getIFrameEmbedCode(id), id, path, "640px", this.token.tokenId, null, null)
+            this.openPlayer(this.getIFrameEmbedCode(id), id, path, "640px", this.token.tokenId, null, null, type, hasSubTracks)
         }, error => { show403Error(error); });
     }
 
@@ -1241,14 +1438,14 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
             this.getAllStreamData()
             this.callTimer()
 
-        }, error => { 
+        }, error => {
             this.callTimer()
-            show403Error(error); 
+            show403Error(error);
         });
     }
 
 
-    updateSettingsByJson() : void {
+    updateSettingsByJson(): void {
         try {
             this.settingsObject = JSON.parse(this.settingsJson);
         } catch (err) {
@@ -1284,11 +1481,22 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
                 this.getSettings();
             }
         },
-        error => 
-        {
-           show403Error(error);
-           this.getSettings();
-        });
+            error => {
+                if (!show403Error(error)) {
+                    $.notify({
+                        icon: "ti-alert",
+                        message: Locale.getLocaleInterface().settings_not_saved
+                    }, {
+                        type: 'warning',
+                        delay: 1900,
+                        placement: {
+                            from: 'top',
+                            align: 'right'
+                        }
+                    });
+                }
+                this.getSettings();
+            });
 
     }
 
@@ -1331,13 +1539,15 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
             }
         });
 
-        this.appSettings.remoteAllowedCIDR = this.appSettings.remoteAllowedCIDR.trim();
+        this.appSettings.remoteAllowedCIDR = (this.appSettings.remoteAllowedCIDR || "").trim();
 
         if (this.appSettings.remoteAllowedCIDR == "") {
             this.appSettings.remoteAllowedCIDR = "127.0.0.1";
         }
 
         this.appSettings.acceptOnlyStreamsInDataStore = !this.acceptAllStreams;
+
+        this.appSettings.vodFolder = this.appSettings.vodFolder || "";
 
         if (this.appSettings.vodFolder.endsWith("/")) {
             this.appSettings.vodFolder = this.appSettings.vodFolder.substring(0, this.appSettings.vodFolder.length - 1);
@@ -1380,21 +1590,32 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
             });
 
         },
-        error => 
-        {
-           show403Error(error);
-           this.getSettings();
-        });
+            error => {
+                if (!show403Error(error)) {
+                    $.notify({
+                        icon: "ti-alert",
+                        message: Locale.getLocaleInterface().settings_not_saved
+                    }, {
+                        type: 'warning',
+                        delay: 1900,
+                        placement: {
+                            from: 'top',
+                            align: 'right'
+                        }
+                    });
+                }
+                this.getSettings();
+            });
 
 
     }
 
-    settingModeChanged(event:any){
-        console.log("event:"+event);
-        if(event == "setByForm") {
+    settingModeChanged(event: any) {
+        console.log("event:" + event);
+        if (event == "setByForm") {
             this.isJsonUpdate = false;
         }
-        else if(event == "setByJson") {
+        else if (event == "setByJson") {
             this.isJsonUpdate = true;
         }
     }
@@ -1403,6 +1624,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
         this.shareEndpoint = [];
         this.newLiveStreamActive = true;
         this.newIPCameraActive = false;
+        this.newNDIStreamActive = false;
         this.newStreamSourceActive = false;
         this.streamNameEmpty = false;
         this.newPlaylistActive = false;
@@ -1413,16 +1635,99 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
         this.shareEndpoint = [];
         this.newLiveStreamActive = false;
         this.newIPCameraActive = true;
+        this.newNDIStreamActive = false;
         this.newStreamSourceActive = false;
         this.streamNameEmpty = false;
         this.newPlaylistActive = false;
         this.liveBroadcast = new LiveBroadcast();
     }
 
+    newNDIStream(): void {
+        if (!this.isEnterpriseEdition) {
+            return;
+        }
+        this.shareEndpoint = [];
+        this.newLiveStreamActive = false;
+        this.newIPCameraActive = false;
+        this.newNDIStreamActive = true;
+        this.newStreamSourceActive = false;
+        this.newPlaylistActive = false;
+        this.liveBroadcast = new LiveBroadcast();
+        this.customNDISourceName = "";
+        this.customNDIStreamName = "";
+        this.loadNDIStreams();
+    }
+
+    loadNDIStreams(): void {
+        this.ndiSourcesLoading = true;
+        this.restService.getNDIStreams(this.appName).subscribe(data => {
+            this.ndiSourceNames = Array.isArray(data) ? data as string[] : [];
+            this.ndiSourcesLoading = false;
+        }, error => {
+            this.ndiSourceNames = [];
+            this.ndiSourcesLoading = false;
+            show403Error(error);
+        });
+    }
+
+    addNDIStream(isValid: boolean): void {
+        if (!isValid || !this.isEnterpriseEdition) {
+            return;
+        }
+        this.newNDIStreamAdding = true;
+        this.liveBroadcast.type = "NDI";
+        if (this.liveBroadcast.streamUrl == this.customNDISourceOption) {
+            this.liveBroadcast.streamUrl = this.customNDISourceName.trim();
+            this.liveBroadcast.name = this.customNDIStreamName.trim();
+        }
+        else {
+            this.liveBroadcast.name = this.liveBroadcast.streamUrl;
+        }
+        this.restService.createLiveStream(this.appName, this.liveBroadcast, null, "").subscribe(data => {
+            this.newNDIStreamAdding = false;
+            if (data["success"] == true || data["streamId"] != null) {
+                this.newNDIStreamActive = false;
+                $.notify({
+                    icon: data["message"] ? "ti-alert" : "ti-save",
+                    message: data["message"] ? data["message"] : Locale.getLocaleInterface().new_broadcast_created
+                }, {
+                    type: data["message"] ? "warning" : "success",
+                    delay: data["message"] ? 2000 : 1000,
+                    placement: { from: 'top', align: 'right' }
+                });
+                this.getAppLiveStreams(this.streamListOffset, this.pageSize);
+                this.getAppLiveStreamsNumber();
+            }
+            else {
+                $.notify({
+                    icon: "ti-alert",
+                    message: "Failed. Error is " + data["message"]
+                }, {
+                    type: "danger",
+                    delay: 2000,
+                    placement: { from: 'top', align: 'right' }
+                });
+            }
+        }, error => {
+            this.newNDIStreamAdding = false;
+            if (!show403Error(error)) {
+                $.notify({
+                    icon: "ti-alert",
+                    message: error.error && error.error["message"] ? error.error["message"] : "Unknown problem. Reach to technical support(support@antmedia.io)"
+                }, {
+                    type: "warning",
+                    delay: 2000,
+                    placement: { from: 'top', align: 'right' }
+                });
+            }
+        });
+    }
+
     newStreamSource(): void {
         this.shareEndpoint = [];
         this.newLiveStreamActive = false;
         this.newIPCameraActive = false;
+        this.newNDIStreamActive = false;
         this.newStreamSourceActive = true;
         this.streamNameEmpty = false;
         this.newPlaylistActive = false;
@@ -1432,10 +1737,41 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
     newPlaylist(): void {
         this.newLiveStreamActive = false;
         this.newIPCameraActive = false;
+        this.newNDIStreamActive = false;
         this.newStreamSourceActive = false;
         this.newPlaylistActive = true;
         this.streamNameEmpty = false;
         this.liveBroadcast = new LiveBroadcast();
+
+        //we need to call it after it's visible
+        this.initDateTimePicker();
+    }
+
+    initDateTimePicker() {
+        setTimeout(() => {
+            if ($('.datetimepickerAddPlaylist').length) {
+                $('.datetimepickerAddPlaylist').datetimepicker({
+                    icons: {
+                        time: "fa fa-clock-o",
+                        date: "fa fa-calendar",
+                        up: "fa fa-chevron-up",
+                        down: "fa fa-chevron-down",
+                        previous: 'fa fa-chevron-left',
+                        next: 'fa fa-chevron-right',
+                        today: 'fa fa-screenshot',
+                        clear: 'fa fa-trash',
+                        close: 'fa fa-remove'
+                    },
+                    format: "MMM DD YYYY hh:mm A",
+                    date: ""
+                });
+
+                $('.datetimepickerAddPlaylist').hide();
+            }
+            else {
+                this.initDateTimePicker();
+            }
+        }, 250);
     }
 
 
@@ -1513,7 +1849,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
             .subscribe(data => {
                 //console.log("data :" + JSON.stringify(data));
                 this.newIPCameraAdding = false;
-                if (data["success"] == true) {
+                if (data["success"] == true || data["streamId"] != null) {
 
                     console.log("success: " + data["success"]);
                     console.log("error: " + data["message"]);
@@ -1600,11 +1936,11 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
             },
                 error => {
                     this.newIPCameraAdding = false;
-                    
+
                     if (show403Error(error) == false) {
                         $.notify({
                             icon: "ti-save",
-                            message: typeof error.error["message"] != "undefined" ? error.error["message"] : "Unknown problem. Reach to technical support(support@antmedia.io)" 
+                            message: typeof error.error["message"] != "undefined" ? error.error["message"] : "Unknown problem. Reach to technical support(support@antmedia.io)"
                         }, {
                             type: "warning",
                             delay: 2000,
@@ -1613,7 +1949,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
                                 align: 'right'
                             }
                         });
-                     }
+                    }
                 });
     }
 
@@ -1653,7 +1989,8 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
 
         this.restService.createLiveStream(this.appName, this.liveBroadcast, REMOTE_HOST_ADDRESS, socialNetworks.join(","))
             .subscribe(data => {
-                if (data["success"] == true) {
+
+                if (data["success"] == true || data["streamId"] != null) {
                     this.jwtTokenValid = true;
                     this.newStreamSourceAdding = false;
 
@@ -1720,11 +2057,11 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
             },
                 error => {
                     this.newStreamSourceAdding = false;
-                    
+
                     if (show403Error(error) == false) {
                         $.notify({
                             icon: "ti-save",
-                            message: typeof error.error["message"] != "undefined" ? error.error["message"] : "Unknown problem. Reach to technical support(support@antmedia.io)" 
+                            message: typeof error.error["message"] != "undefined" ? error.error["message"] : "Unknown problem. Reach to technical support(support@antmedia.io)"
                         }, {
                             type: "warning",
                             delay: 2000,
@@ -1733,7 +2070,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
                                 align: 'right'
                             }
                         });
-                     }
+                    }
                 }
             );
     }
@@ -1742,8 +2079,195 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
         this.liveBroadcast.playListItemList.push({
             streamUrl: "",
             type: "VoD",
+            seekTimeInMs: 0,
+            durationInMs: 0,
+            name: ""
         });
 
+    }
+
+    scheduleToStartChanged(value) {
+        console.log("scheduleToStartChanged ", value);
+
+        if (this.scheduleToStart) {
+            $('.datetimepickerAddPlaylist').show();
+        }
+        else {
+            $('.datetimepickerAddPlaylist').hide();
+        }
+
+    }
+
+    addPlaylistItemDirectly() {
+        this.directUrlAdding = true;
+        this.vodAdding = false;
+        this.playListItemAdding = new PlaylistItem();
+
+    }
+
+    addPlaylistItemDirectlyClicked() {
+        this.playlistItemAddingActive = true;
+
+        this.restService.getDurationInMilliseconds(this.appName, this.playListItemAdding.streamUrl).subscribe(data => {
+
+            this.playlistItemAddingActive = false;
+            if (data["success"]) {
+
+                this.addVodToPlaylistItemList(this.playListItemAdding.streamUrl, this.playListItemAdding.name, Number(data["dataId"]))
+
+
+                this.directUrlAdding = false;
+            }
+            else {
+                if (data["errorId"] == -1) {
+                    //duration cannot be found, it may happen
+                    this.liveBroadcast.playListItemList.push({
+                        type: "VoD",
+                        streamUrl: this.playListItemAdding.streamUrl,
+                        name: this.playListItemAdding.name,
+                        seekTimeInMs: 0,
+                        durationInMs: Number(data["dataId"])
+
+                    });
+                }
+                else {
+                    if (data["errorId"] == -2) {
+                        swal({
+                            title: "Warning",
+                            text: "The URL is inaccessible. If you're adding a local file and token security is enabled for play in the app, ensure to add a play token to the URL.",
+                            showCancelButton: false,
+                            confirmButtonColor: '#3085d6',
+                            cancelButtonColor: '#d33',
+                            confirmButtonText: 'OK'
+                        })
+                    }
+                    else {
+                        swal({
+                            title: "Warning",
+                            text: "Stream format cannot be found in this url",
+                            showCancelButton: false,
+                            confirmButtonColor: '#3085d6',
+                            cancelButtonColor: '#d33',
+                            confirmButtonText: 'OK'
+                        })
+                    }
+                }
+
+            }
+        }, error => {
+            this.playlistItemAddingActive = false;
+            this.directUrlAdding = false;
+        });
+    }
+
+    addPlaylistItemFromVoDs() {
+        this.directUrlAdding = false;
+        this.vodAdding = true;
+        this.playListItemAdding = new PlaylistItem();
+
+    }
+
+    applyFilterPlaylistVod(filterValue) {
+        if (this.filterValuePlaylistVoD != filterValue && filterValue.length > 3) {
+            this.filterValuePlaylistVoD = filterValue.toLowerCase(); // Datasource defaults to lowercase matches
+
+            this.restService.getVodList(this.appName, 0, 20, "", "", this.filterValuePlaylistVoD).subscribe(data => {
+                this.vodTableDataForPlaylist.dataRows = [];
+                for (var i in data) {
+                    this.vodTableDataForPlaylist.dataRows.push(data[i]);
+                    console.log(data[i]);
+                }
+                this.dataSourcePlaylistVod = new MatTableDataSource(this.vodTableDataForPlaylist.dataRows);
+            }, error => { show403Error(error); });
+
+
+        }
+    }
+
+    selectHandlerStreamsPlayListVoD(vodId: string) {
+        this.selectionPlaylistVoDs.toggle(vodId);
+    }
+    
+    async addPlaylistItemFromVoDsClicked() {
+        if (this.selectionPlaylistVoDs.isEmpty()) {
+
+            swal({
+                title: "Warning",
+                text: "Please Select VoD to Add the Playlist",
+                showCancelButton: false,
+                confirmButtonColor: '#3085d6',
+                cancelButtonColor: '#d33',
+                confirmButtonText: 'OK'
+            })
+            return;
+        }
+
+        for (let item of this.dataSourcePlaylistVod.data) {
+            if (this.selectionPlaylistVoDs.isSelected(item.vodId)) {
+                let url = HTTP_SERVER_ROOT + this.appName + "/" + item.filePath;
+
+                if (this.appSettings.playJwtControlEnabled) {
+                    try {
+                        const tokenData = await this.restService.getJWTToken(this.appName, item.vodId, INFINITE_JWT_EXPIRE_DATE).toPromise();
+                        const jwt = <Token>tokenData;
+                        
+                        url += `?token=${jwt.tokenId}`;
+                    } catch (error) {
+                        show403Error(error);
+                        continue;
+                    }
+                }
+    
+                this.addVodToPlaylistItemList(url, item.vodName, item.duration);
+            }
+        }
+
+        this.vodAdding = false;
+        this.selectionPlaylistVoDs.clear();
+        this.vodTableDataForPlaylist.dataRows = [];
+        this.dataSourcePlaylistVod = new MatTableDataSource(this.vodTableDataForPlaylist.dataRows);
+
+    }
+
+    addVodToPlaylistItemList(url:string, vodName:string, duration:number){
+
+        this.liveBroadcast.playListItemList.push({
+            type: "VoD",
+            streamUrl: url,
+            name: vodName,
+            seekTimeInMs: 0,
+            durationInMs: duration
+        });
+
+    }
+
+    cancelAddingPlayListItem() {
+        this.directUrlAdding = false;
+        this.vodAdding = false;
+        this.vodTableDataForPlaylist.dataRows = [];
+        this.dataSourcePlaylistVod = new MatTableDataSource(this.vodTableDataForPlaylist.dataRows);
+    }
+
+    isTimeFormatCorrect(index: number): boolean {
+        // Undefined means not yet checked, which we treat as valid until checked
+        return this.timeFormatValidity[index] !== false;
+    }
+
+    // Convert HH:MM:SS to milliseconds
+    convertToMilliseconds(time) {
+        const [hours, minutes, seconds] = time.split(':').map(Number);
+        return ((hours * 60 + minutes) * 60 + seconds) * 1000;
+    }
+
+    seekTimeChanged(newValue, index) {
+        var value = this.convertToMilliseconds(newValue);
+        if (!isNaN(value)) {
+            this.liveBroadcast.playListItemList[index].seekTimeInMs = value;
+            this.timeFormatValidity[index] = true;
+        }
+        else {
+            this.timeFormatValidity[index] = false;
+        }
     }
 
     deletePlaylistItem(index: number): void {
@@ -1767,6 +2291,13 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
 
         this.playlistNameEmpty = false;
         this.newPlaylistAdding = true;
+
+        if (this.scheduleToStart && $('.datetimepickerAddPlaylist').val() != "") {
+            this.liveBroadcast.plannedStartDate = new Date($('.datetimepickerAddPlaylist').data("DateTimePicker").viewDate()).getTime() / 1000;
+        }
+        else {
+            this.liveBroadcast.plannedStartDate = 0;
+        }
 
         this.restService.createLiveStream(this.appName, this.liveBroadcast, null, "")
             .subscribe(data => {
@@ -1838,11 +2369,11 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
             },
                 error => {
                     this.newPlaylistAdding = false;
-                
+
                     if (show403Error(error) == false) {
                         $.notify({
                             icon: "ti-save",
-                            message: typeof error.error["message"] != "undefined" ? error.error["message"] : "Unknown problem. Reach to technical support(support@antmedia.io)" 
+                            message: typeof error.error["message"] != "undefined" ? error.error["message"] : "Unknown problem. Reach to technical support(support@antmedia.io)"
                         }, {
                             type: "warning",
                             delay: 2000,
@@ -1851,7 +2382,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
                                 align: 'right'
                             }
                         });
-                     }
+                    }
                 });
 
     }
@@ -1885,7 +2416,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
         return str;
     };
 
-    setTOTPSecretForPlaying(length:number) {
+    setTOTPSecretForPlaying(length: number) {
         let chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
         // Pick characers randomly
@@ -1898,7 +2429,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
         return str;
     }
 
-    setTOTPSecretForPublishing(length:number) {
+    setTOTPSecretForPublishing(length: number) {
         let chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
 
         // Pick characers randomly
@@ -1911,7 +2442,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
         return str;
     }
 
-    
+
 
     startDiscover() {
         this.discoveryStarted = true;
@@ -2081,7 +2612,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
                     if (show403Error(error) == false) {
                         $.notify({
                             icon: "ti-save",
-                            message: typeof error.error["message"] != "undefined" ? error.error["message"] : "Unknown problem. Reach to technical support(support@antmedia.io)" 
+                            message: typeof error.error["message"] != "undefined" ? error.error["message"] : "Unknown problem. Reach to technical support(support@antmedia.io)"
                         }, {
                             type: "warning",
                             delay: 2000,
@@ -2090,8 +2621,8 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
                                 align: 'right'
                             }
                         });
-                     }
-                   
+                    }
+
                 });
 
     }
@@ -2148,6 +2679,12 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
         this.newIPCameraActive = false;
     }
 
+    cancelNewNDIStream(): void {
+        this.newNDIStreamActive = false;
+        this.customNDISourceName = "";
+        this.customNDIStreamName = "";
+    }
+
     cancelStreamSource(): void {
         this.newStreamSourceActive = false;
     }
@@ -2190,10 +2727,10 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
             return;
         }
         //Check WebM settings is disabled
-        if (!this.appSettings.vp8Enabled && recordingType == "webm" && recordingStatus) {
+        if (!(this.appSettings.vp8Enabled || this.appSettings.av1Enabled) && recordingType == "webm" && recordingStatus) {
             $.notify({
                 icon: "ti-save",
-                message: "Firstly, please enable VP8 Encoder in App Settings"
+                message: "Firstly, please enable VP8 or AV1 Encoder in App Settings"
             }, {
                 type: "warning",
                 delay: 3000,
@@ -2245,7 +2782,10 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
         }, error => { show403Error(error); });
 
     }
-
+    playWithProtocol(streamId: string , protocol: string){
+         const playUrl = HTTP_SERVER_ROOT + this.appName + "/play.html?id=" + streamId + "&playOrder=" + protocol;
+         window.open(playUrl);
+    }
     copyLiveEmbedCode(streamUrl: string): void {
 
         //if (this.isEnterpriseEdition) {
@@ -2274,7 +2814,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
 
         //if filePath has extension, in the new version file path has the full relative path
         //putting the below check to support old versions
-         if (filePath.lastIndexOf(".") == -1) {
+        if (filePath.lastIndexOf(".") == -1) {
             filePath += "/" + name;
         }
 
@@ -2296,8 +2836,48 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
         });
     }
 
+
     getRtmpUrl(streamUrl: string): string {
         return this.restService.getRtmpUrl(this.appName, streamUrl);
+    }
+
+    getFormattedTime(milliseconds) {
+        if (milliseconds && Number(milliseconds) > 0) {
+            let seconds = Math.floor(milliseconds / 1000);
+            let minutes = Math.floor(seconds / 60);
+            let hours = Math.floor(minutes / 60);
+            seconds = seconds % 60;
+            minutes = minutes % 60;
+            // Formatting to HH:MM:SS
+            return [hours, minutes, seconds].map(val => val.toString().padStart(2, '0')).join(':');
+        }
+        else {
+            return "00:00:00";
+        }
+    }
+
+    getPlayListCurrentTime(playListBroadcast: LiveBroadcast): string {
+        //we know the each file duration and current play index and current status of the playing index
+        var i;
+        var previousPassedTimeInMs = 0;
+        for (i = 0; i < playListBroadcast.currentPlayIndex; i++) {
+            previousPassedTimeInMs += playListBroadcast.playListItemList[i].durationInMs;
+        }
+
+        //add current duration
+        console.log("current duration:" + playListBroadcast.duration + " playlistbroadcast.time:" + playListBroadcast.streamId);
+        previousPassedTimeInMs += playListBroadcast.duration;
+        return this.getFormattedTime(previousPassedTimeInMs);
+
+    }
+
+    getPlayListDuration(playlistBroadcast: LiveBroadcast): string {
+
+        var totalDurationInMs = 0;
+        playlistBroadcast.playListItemList.forEach((item) => {
+            totalDurationInMs += item.durationInMs - item.seekTimeInMs;
+        });
+        return this.getFormattedTime(totalDurationInMs);
     }
 
 
@@ -2397,7 +2977,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
     }
 
 
-    openRTMPEndpointDialog(stream: BroadcastInfo): void {
+    openReStreamEndpointDialog(stream: BroadcastInfo): void {
 
         if (this.liveStreamEditing == null || stream.streamId != this.liveStreamEditing.streamId || stream.name != this.liveStreamEditing.name) {
             this.liveStreamEditing = new LiveBroadcast();
@@ -2408,7 +2988,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
 
 
         if (this.liveStreamEditing) {
-            let dialogRef = this.dialog.open(RtmpEndpointEditDialogComponent, {
+            let dialogRef = this.dialog.open(ReStreamEndpointEditDialogComponent, {
 
                 height: '300px',
                 maxHeight: '500px',
@@ -2585,9 +3165,7 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
     }
 
     selectHandlerStreams(streamId: string) {
-
         this.selectionStreams.toggle(streamId);
-
     }
 
     isAllStreamsSelected() {
@@ -2601,6 +3179,71 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
         } else {
             this.dataSource.data.forEach(row => this.selectionStreams.select(row.streamId));
         }
+    }
+
+    onPublishTokenControlChange() {
+        this.cdr.detectChanges();
+
+        if (this.appSettings.publishTokenControlEnabled) {
+            this.appSettings.publishJwtControlEnabled = false;
+            this.appSettings.enableTimeTokenForPublish = false;
+        }
+
+
+    }
+
+    onPlayTokenControlChange() {
+        this.cdr.detectChanges();
+
+        if (this.appSettings.playTokenControlEnabled) {
+            this.appSettings.playJwtControlEnabled = false;
+            this.appSettings.enableTimeTokenForPlay = false
+        }
+
+
+    }
+
+    onEnableTimeTokenForPublishChange() {
+
+        this.cdr.detectChanges();
+
+
+
+        if (this.appSettings.enableTimeTokenForPublish) {
+            this.appSettings.publishJwtControlEnabled = false;
+            this.appSettings.publishTokenControlEnabled = false;
+        }
+
+    }
+
+    onEnableTimeTokenForPlayChange() {
+        this.cdr.detectChanges();
+
+        if (this.appSettings.enableTimeTokenForPlay) {
+            this.appSettings.playJwtControlEnabled = false;
+            this.appSettings.playTokenControlEnabled = false
+        }
+
+    }
+
+    onPublishJwtControlEnabledChange() {
+        this.cdr.detectChanges();
+
+        if (this.appSettings.publishJwtControlEnabled) {
+            this.appSettings.enableTimeTokenForPublish = false;
+            this.appSettings.publishTokenControlEnabled = false;
+        }
+
+    }
+
+    onPlayJwtControlEnabledChange() {
+        this.cdr.detectChanges();
+
+        if (this.appSettings.playJwtControlEnabled) {
+            this.appSettings.enableTimeTokenForPlay = false;
+            this.appSettings.playTokenControlEnabled = false
+        }
+
     }
 
 
@@ -2681,5 +3324,133 @@ export class AppPageComponent implements OnInit, OnDestroy, AfterViewInit {
             });
 
     }
+
+    formatTime(milliseconds: number): string {
+        const totalSeconds = Math.floor(milliseconds / 1000);
+        const seconds = totalSeconds % 60;
+        const totalMinutes = Math.floor(totalSeconds / 60);
+        const minutes = totalMinutes % 60;
+        const totalHours = Math.floor(totalMinutes / 60);
+        const hours = totalHours % 24;
+        const days = Math.floor(totalHours / 24);
+    
+        const parts = [];
+        if (days > 0) parts.push(`${days}d`);
+        if (hours > 0) parts.push(`${hours}h`);
+        if (minutes > 0) parts.push(`${minutes}m`);
+        if (seconds > 0) parts.push(`${seconds}s`);
+    
+        return parts.join(' ');
+      }
+
+      getBitrateInKbps(bitrate: number): number {
+        return Math.floor(bitrate / 1000); 
+      }
+
+
+      getStreamHealthColor(broadcast:LiveBroadcast) {
+
+         if (broadcast.packetLostRatio > 0.02 || broadcast.rttMs > 100 || broadcast.jitterMs > 50 ||
+            broadcast.pendingPacketSize > 15 || broadcast.encoderQueueSize > 15 || (broadcast.speed > 0 && broadcast.speed < 0.7)) 
+         {
+            return "#FFC107";
+         }
+         else 
+         {
+            return "#28a745"
+         }
+
+      }
+
+      getStreamDiagnose(broadcast:LiveBroadcast) {
+        var text = "";
+
+        if (broadcast.packetLostRatio > 0.01) {
+            text += "- Packet loss ratio exceeds %1 percent. This likely indicates an issue with the broadcaster's network."
+                    + "Recommend switching to a network with higher QoS anor using a stable Wireless connection.\n"
+        }
+
+        if (broadcast.rttMs > 100) {
+            text += "- RTT exceeds 100ms, indicating a potential issue with the broadcaster's network."
+                    + "Recommend using a network with better stability and lower latency.\n"
+        }
+
+        if (broadcast.jitterMs > 50) {
+            text += "- Jitter exceeds 50ms, suggesting a potential issue with the broadcaster's network."
+                    + "Recommend using a more stable network to improve performance.\n";
+        }
+
+        if (broadcast.pendingPacketSize > 15) {
+            text += "- Input queue size exceeds 15, indicating that the server may be overloaded and struggling to process packets efficiently."
+                    + "Consider scaling the server horizontally or vertically, or reducing the number of incoming streams to alleviate the load.\n"
+        }
+
+        if (broadcast.encoderQueueSize > 15) {
+            text += "- Encoding queue size exceeds 15, indicating that the encoder(CPU or GPU) may be overloaded and struggling to process tasks efficiently."
+                    + "Consider scaling the server horizontally or vertically, or reducing the number of incoming streams to alleviate the load.\n"
+        }
+
+        if (broadcast.speed > 0 && broadcast.speed < 0.7) {
+            text += "- Speed is below 0.7(should be around 1.0x), which may indicate an issue with the broadcaster's network."
+                    + "Consider troubleshooting the network or switching to a higher-quality connection.\n"
+        }
+
+        return text;
+      }
+
+      getStatInfo(broadcast:LiveBroadcast) {
+
+        var content = "";
+        var diagnoseText = this.getStreamDiagnose(broadcast);
+
+        if (diagnoseText != "") {
+            content += "Stream is having some issues. Please check the diagnose information below.\n"
+            content += diagnoseText + "\n\n";
+            content += "Stats:\n";
+        }
+
+        if (broadcast.width > 0 && broadcast.height > 0) {
+            content += "Resolution: " + broadcast.width + "x" + broadcast.height + "\n";
+        }
+
+        if (broadcast.bitrate > 0) {
+            content += "Bitrate: " + this.getBitrateInKbps(broadcast.bitrate) + "kbps\n";
+        }
+
+        if (broadcast.duration > 0) {
+            content += "Duration: " + this.formatTime(broadcast.duration) + "\n";
+        }
+
+        if (broadcast.pendingPacketSize > 0) {
+            content += "Input Queue Size: " + broadcast.pendingPacketSize + "\n";
+        }
+
+        if (broadcast.packetsLost > 0) {
+            content += "Packets Lost: " + broadcast.packetsLost + "\n";
+        }
+
+        if (broadcast.encoderQueueSize > 0) {
+            content += "Encoding Queue Size: " + broadcast.encoderQueueSize + "\n";
+        }
+
+        if (broadcast.rttMs > 0) {
+            content += "RTT: " + broadcast.rttMs + " ms\n";
+        }
+
+        if (broadcast.jitterMs > 0) {
+            content += "Jitter: " + broadcast.jitterMs + " ms\n";
+        }
+
+        if (broadcast.dropPacketCountInIngestion > 0) {
+            content += "Dropped Packets: " + broadcast.dropPacketCountInIngestion + "\n";
+        }
+
+        if (broadcast.dropFrameCountInEncoding > 0) {
+            content += "Dropped Frames: " + broadcast.dropFrameCountInEncoding + "\n";
+        }
+
+        return content;
+      }
+
 
 }

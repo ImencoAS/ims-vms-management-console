@@ -1,0 +1,22 @@
+name: Media server image
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  console:
+    # The whole image needs the licensed AMS zip, so it's built with release.sh; CI checks the console builds.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Read ams.env
+        run: grep -E '^[A-Z0-9_]+=' ams.env >> "$GITHUB_ENV"
+      - name: Build the console
+        # Docker reads every stage FROM, so the AMS stage needs its Ubuntu version here too
+        run: docker buildx build --target console --build-arg UBUNTU_VERSION="$UBUNTU_VERSION" .
