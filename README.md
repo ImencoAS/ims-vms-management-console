@@ -81,6 +81,11 @@ What the image does beyond stock AMS (`docker/`):
 - `AMS_LICENSE_KEY` from the environment is applied every time AMS starts.
 - WebRTCAppEE accepts only streams barge-api registered, has the REST IP filter off and starts IP camera
   streams with the server. barge-api creates the admin user and puts these settings back if they're changed.
+- `WebRTCAppEE/play.html` is the player Insight embeds. It runs the AMS release's own player
+  (`js/embedded-player.js`) with Imenco's look (`css/imenco-player.css`: no controls, video fills the frame)
+  and pauses/resumes on `postMessage({msg: "pause" | "play", streamID})`. Only override files the AMS
+  release doesn't ship; copying player JavaScript from one AMS release onto another breaks playback.
+  Community edition only plays HLS, so ask for `playOrder=webrtc,hls` to have it fall back.
 
 ### Moving to another AMS release
 

@@ -34,9 +34,11 @@ RUN test -n "${AMS_ZIP}" -a -n "${AMS_INSTALLER_COMMIT}" \
 COPY --chmod=755 docker/configure-ams.sh docker/ims-start.sh /usr/local/bin/
 RUN configure-ams.sh
 
-# Imenco's console and player over the stock ones
+# Imenco's console, and Imenco's player page on top of the AMS release's own player
 COPY --from=console /out/root/ /usr/local/antmedia/webapps/root/
 COPY WebRTCAppEE/ /usr/local/antmedia/webapps/WebRTCAppEE/
+RUN test -f /usr/local/antmedia/webapps/WebRTCAppEE/js/embedded-player.js \
+ || { echo "This AMS release has no js/embedded-player.js, which WebRTCAppEE/play.html runs on" >&2; exit 1; }
 
 EXPOSE 5080 5443
 

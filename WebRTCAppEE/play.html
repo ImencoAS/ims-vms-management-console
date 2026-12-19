@@ -5,117 +5,61 @@
 	<meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
 	<title>Imenco Web Player</title>
 	<link href="css/player.css" rel="stylesheet">
-
+	<link href="css/imenco-player.css" rel="stylesheet">
 </head>
 
-<body style="background-color: transparent;">
+<body>
+	<!--
+		Imenco's player page on top of Ant Media's own player (js/embedded-player.js, from the
+		AMS version in the image). Takes the same query parameters as Ant Media's play.html:
+		id (or name), playOrder (default "webrtc,hls"), mute, autoplay, token, ...
 
-	<div id='video-overlay'>
-		<!-- <img src="images/loading.gif" alt="loading image" /> -->
-	</div>
-
-	<div id="video_info" style="display: none;">
-		<!--		Your live stream will play automatically as soon as it's available. <br />Get ready to be part of the action! -->
-		<!--
-		<div>
-			<img id="logo" src="images/logo.png" />
-		</div>
-		-->
-	</div>
+		Insight pauses and resumes a stream with
+		iframe.contentWindow.postMessage({ msg: "pause" | "play", streamID }, "*").
+	-->
+	<div id="video_info"></div>
 
 	<div id="video_container">
+		<video id="video-player" class="video-js vjs-default-skin" playsinline></video>
 	</div>
 
-	<div id="videoPausedOverlay" style="display: none;">
-		<img id="pauseIcon" src="images/icons/pause.svg"
-			style="z-index: 2; width: 15%; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);" />
-		<!-- <span style="z-index: 2; position: absolute; top: 70%; left: 50%; transform: translate(-50%, -50%); color: white;"> Video Paused - Right Click => "Play" to unpause</span> -->
-		<div
-			style="opacity:50%; background-color: transparent; z-index: 1; position: absolute; top: 0; left: 0; overflow: hidden; height: 100% !important; width: 100% !important; ">
-		</div>
+	<div id="videoPausedOverlay">
+		<img id="pauseIcon" src="images/icons/pause.svg" alt="Paused" />
 	</div>
 
-	<!-- <div id="networkWarning">Your connection isn't fast enough to play this stream!</div> -->
-	<div id="networkWarning"></div> <!-- Remove slow network warning -->
-	<img id="play_button" src="images/play.png" onclick="playWebRTCVideo()"
-		style="position: absolute; top: 30px; left: 30px; display: none;" />
+	<div id="networkWarning"></div>
+	<img id="play_button" src="images/play.png" style="display: none;" />
+	<button id="unmuteButton" title="Mute/Unmute Video" style="display: none;">Unmute</button>
 
+	<script type="module" src="./js/embedded-player.js"></script>
+	<script>
+		const params = new URLSearchParams(window.location.search);
+		const streamId = params.get("id") || params.get("name");
+		const pausedOverlay = document.getElementById("videoPausedOverlay");
+		let paused = false;
 
-	<!-- Mute/Unmute Video Button for 360 playback -->
-	<button id="unmuteButton" title="Mute/Unmute Video">
-		Unmute
-	</button>
+		// The player replaces the <video> element when it switches between WebRTC and HLS,
+		// so look it up each time.
+		const currentVideo = () => document.querySelector("#video_container video");
 
-	<script type="module">
-		/**
-		* This page accepts following arguments through http query parameters
-		* 1. "id": the stream id to play.It is mandatory
-		* 2. "token": the token to play stream. It's mandatory if token security is enabled on server side.
-		* 3. "autoplay": To start playing automatically if streams is available. Optional. Default value is true
-		* 4. "mute": To start playing with mute if streams is available. Optional. Default value is true
-		* 5. "playOrder": the order which technologies is used in playing. Optional. Default value is "webrtc,hls".
-		*     possible values are "hls,webrtc","webrtc","hls","vod","dash"
-		* 6. "playType": the order which play type is used in playing. Optional. Default value is "mp4,webm".
-		*     possible values are "webm,mp4"","mp4","webm","mov"
-		* 7. "targetLatency": To define target latency for the DASH player. Optional. Default value is 3.
-		* 8. "is360": To play the stream in 360. Default value is false.
-
-		* It support vod playback directly from name of the file. Just give the stream id having a prefix with streams folder
-		* streams/test.mp4
-		*/
-		import { EmbeddedPlayer } from "./imenco-js/embedded-player.js";
-
-		var embeddedPlayer = new EmbeddedPlayer(window, document.getElementById("video_container"), document.getElementById("video_info"));
-
-		window.addEventListener("load", () => {
-			embeddedPlayer.play();
-		});
-
-
-		embeddedPlayer.addWebRTCDataListener((data) => {
-			console.log("Data received: " + data);
-		});
-
-		window.embeddedPlayer = embeddedPlayer;
-
-		//* Add play and pause event listeners to the window object */
 		window.addEventListener("message", ({ data }) => {
-			if (data.msg === "pause" && data.streamID === embeddedPlayer.streamId) {
-				embeddedPlayer.pauseStream();
-				document.getElementById("videoPausedOverlay").style.display = "block";
-			}
-			if (data.msg === "play" && data.streamID === embeddedPlayer.streamId) {
-				embeddedPlayer.resumeStream();
-				document.getElementById("videoPausedOverlay").style.display = "none";
-			}
-		}, false);
-
-
-		// Mute/Unmute Video Button for 360 playback
-		document.getElementById("unmuteButton").addEventListener("click", function () {
-			if (embeddedPlayer.isMuted()) {
-				embeddedPlayer.mutePlayer(false);
-				document.getElementById("unmuteButton").innerHTML = "Mute";
-			} else {
-				embeddedPlayer.mutePlayer(true);
-				document.getElementById("unmuteButton").innerHTML = "Unmute";
+			if (!data || data.streamID !== streamId) return;
+			if (data.msg === "pause") {
+				paused = true;
+				currentVideo()?.pause();
+				pausedOverlay.style.display = "block";
+			} else if (data.msg === "play") {
+				paused = false;
+				currentVideo()?.play().catch(() => {});
+				pausedOverlay.style.display = "none";
 			}
 		});
 
-		embeddedPlayer.addPlayerListener((status) => {
-			if (status == "play") {
-				if (embeddedPlayer.is360) {
-					document.getElementById("unmuteButton").style.display = "block";
-				}
-			}
-			else if (status == "ended") {
-				document.getElementById("unmuteButton").style.display = "none";
-			}
-		});
-
-
+		// Keep a paused stream paused if the player reconnects and starts it again.
+		document.addEventListener("play", (event) => {
+			if (paused && event.target.tagName === "VIDEO") event.target.pause();
+		}, true);
 	</script>
-
 </body>
 
 </html>
