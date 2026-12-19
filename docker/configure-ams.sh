@@ -42,3 +42,12 @@ set_property "$APP_PROPERTIES" acceptOnlyStreamsInDataStore true
 set_property "$APP_PROPERTIES" ipFilterEnabled false
 set_property "$APP_PROPERTIES" streamFetcherAutoStart true
 set_property "$APP_PROPERTIES" startStreamFetcherAutomatically true
+
+# Browsers and Insight cache pages AMS sends without Cache-Control, so after an update they
+# kept running the old player. Make them check play.html and the player's js/css for a new
+# version every time (answered with 304 when unchanged).
+WEB_XML=$AMS/webapps/$APP/WEB-INF/web.xml
+if ! grep -q PlayPageExpiresFilter "$WEB_XML"; then
+    sed -i 's|</web-app>|\t<filter>\n\t\t<filter-name>PlayPageExpiresFilter</filter-name>\n\t\t<filter-class>org.apache.catalina.filters.ExpiresFilter</filter-class>\n\t\t<init-param>\n\t\t\t<param-name>ExpiresDefault</param-name>\n\t\t\t<param-value>access plus 0 seconds</param-value>\n\t\t</init-param>\n\t</filter>\n\t<filter-mapping>\n\t\t<filter-name>PlayPageExpiresFilter</filter-name>\n\t\t<url-pattern>/play.html</url-pattern>\n\t\t<url-pattern>/js/*</url-pattern>\n\t\t<url-pattern>/css/*</url-pattern>\n\t</filter-mapping>\n</web-app>|' "$WEB_XML"
+    grep -q PlayPageExpiresFilter "$WEB_XML"
+fi
