@@ -105,7 +105,9 @@ What the image does beyond stock AMS (`docker/`):
 
 - AMS's databases (users in `server.db`, streams in `webrtcappee.db`) are in `/usr/local/antmedia/data`,
   which IMS mounts as a volume, so they survive updates.
-- `AMS_LICENSE_KEY` from the environment is applied every time AMS starts.
+- The licence key is applied every time AMS starts: `AMS_LICENSE_KEY` from the environment, or else the
+  last key AMS had (also one entered in the console), which is saved in `data/licence-key`. Other settings
+  changed in the console are reset when the container is recreated; put what IMS needs in the image.
 - WebRTCAppEE accepts only streams barge-api registered, has the REST IP filter off, starts IP camera
   streams with the server and pulls cameras over TCP (over UDP a lost packet can stall the video for good). barge-api creates the admin user and puts these settings back if they're changed.
 - `WebRTCAppEE/play.html` is the player Insight embeds. It runs the AMS release's own player
